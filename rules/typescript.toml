@@ -775,16 +775,18 @@ counter_examples = ["import x from '@mastra/mcp-other'", "const x = require('@ma
 [[tool]]
 id = "ai-sdk-tool"
 language = "typescript"
-pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*(?:(?:async\s*)?\([^()]*\)\s*(?::\s*[^=;(){}]{1,80})?=>\s*)?)?\btool\s*\('''
-examples = ['crear_ticket: tool({', 'const search = tool({', "tool({ name: 'get_weather' })", 'export const createDocument = (props) =>\n  tool({', 'const x = ({ session }: Props) => tool({', 'const y = async (p: P): Tool => tool({']
-counter_examples = ['const toolbar = createToolbar(', 'mytool(', 'tooltip (']
+# `tool` must touch its `(` or `<...>` (code style); a generic `tool<A, B>(` has no `(` or `;` inside. `function f(..) { return tool(` takes `f` as name
+# (only while no `{`/`}` sits between the function's `{` and the `return`: shortcut, no brace balancing in a regex).
+pattern = '''(?:\b(?:function\s+)?(?P<name>[A-Za-z_$][\w$]*)\s*(?:[:=]\s*(?:(?:async\s*)?\([^()]*\)\s*(?::\s*[^=;(){}]{1,80})?=>\s*)?|(?:<[^();]*>)?\([^()]*\)\s*(?::\s*[^;(){}]{1,80})?\{[^{}]*?\breturn\s+))?\btool(?:<[^();]*>)?\('''
+examples = ['crear_ticket: tool({', 'const search = tool({', "tool({ name: 'get_weather' })", 'export const createDocument = (props) =>\n  tool({', 'const x = ({ session }: Props) => tool({', 'const y = async (p: P): Tool => tool({', "tool<typeof schema, Ctx>({ name: 'get_server_time'", 'const t = tool<Input>({', 'function createPolicyTool(opts: Opts) {\n  const x = 1;\n  return tool({', 'function make<T>(a: T): Tool {\n  return tool({']
+counter_examples = ['const toolbar = createToolbar(', 'mytool(', 'tooltip (', 'use the tool (if you like)', 'a tool (explore_rag) helps', 'tool <b>(x)']
 
 [[tool]]
 id = "ts-anthropic-beta-tool"
 language = "typescript"
-pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\b(?:betaTool|betaZodTool)\s*\('''
-examples = ['const lookupOrder = betaTool({', 'const getWeather = betaZodTool({', 'tools: [betaZodTool({']
-counter_examples = ['betaTools(', 'const x = mybetaTool(']
+pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\b(?:betaTool|betaZodTool)(?:<[^();]*>)?\('''
+examples = ['const lookupOrder = betaTool({', 'const getWeather = betaZodTool({', 'tools: [betaZodTool({', 'const g = betaTool<Input>({']
+counter_examples = ['betaTools(', 'const x = mybetaTool(', 'use betaTool (here)']
 
 [[tool]]
 id = "ts-mcp-server-tool"
@@ -798,8 +800,9 @@ counter_examples = ['server.tool()', 'server.tool(name, schema)', 'server.tools(
 [[tool]]
 id = "ts-create-tool"
 language = "typescript"
-pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*:\s*)?\bcreateTool\s*\('''
-examples = ['weather: createTool({', "const t = createTool({ id: 'get-weather' })"]
+pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*:\s*)?\bcreateTool(?:<[^();]*>)?\('''
+examples = ['weather: createTool({', "const t = createTool({ id: 'get-weather' })", 'const u = createTool<In, Out>({']
+counter_examples = ['a createTool (x) call']
 
 [[tool]]
 id = "ts-define-tool"
