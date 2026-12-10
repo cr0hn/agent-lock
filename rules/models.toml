@@ -10,7 +10,7 @@
 
 [[model]]
 provider = "bedrock"
-pattern = '^arn:aws(?:-[a-z]+)*:bedrock:[a-z0-9-]{1,20}:(?:\d{12})?:(?:foundation-model|inference-profile)/(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9.:-]*?(?:-(?P<version>v\d+(?::\d+)?))?)$'
+pattern = '^arn:aws(?:-[a-z]+)*:bedrock:[a-z0-9-]{1,20}:(?:\d{12})?:(?:foundation-model|inference-profile)/(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9](?:[a-z0-9.:-]*?[a-z0-9])?(?:-(?P<version>v\d+(?::\d+)?))?)$'
 pinned = '-v\d+(?::\d+)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
 pinned_examples = [
   "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-sonnet-20240620-v1:0",
@@ -25,7 +25,7 @@ counter_examples = [
 
 [[model]]
 provider = "bedrock"
-pattern = '^(?:(?P<via>bedrock)/)?(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9.:-]*?(?:-(?P<version>v\d+(?::\d+)?))?)$'
+pattern = '^(?:(?P<via>bedrock)/)?(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9](?:[a-z0-9.:-]*?[a-z0-9])?(?:-(?P<version>v\d+(?::\d+)?))?)$'
 pinned = '-v\d+(?::\d+)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
 pinned_examples = [
   "anthropic.claude-3-5-sonnet-20240620-v1:0",
@@ -40,7 +40,7 @@ pinned_examples = [
   "bedrock/anthropic.claude-3-haiku-20240307-v1:0",
 ]
 alias_examples = ["amazon.nova-pro", "anthropic.claude-sonnet-4-5"]
-counter_examples = ["anthropic.com", "amazon.com", "meta.json", "openai.com"]
+counter_examples = ["anthropic.com", "amazon.com", "meta.json", "openai.com", "amazon.nova-", "anthropic.claude-", "bedrock/amazon.nova-"]
 
 # --- Azure (only with the LiteLLM-style `azure/` prefix: deployment names are arbitrary) --------
 
@@ -112,6 +112,8 @@ pinned_examples = [
 ]
 counter_examples = ["ft:", "ft:something", "ft:gpt-4o"]
 
+# For gpt-0..4 the suffix words are a closed set of known shapes (so `gpt-3.5-turbo-custom` is no
+# model); from gpt-5 on any suffix is accepted because new generations bring new tier names.
 # `o3` alone is too common a token: a bare o-series id needs the `openai:` / `openai/` prefix.
 [[model]]
 provider = "openai"
@@ -127,7 +129,7 @@ pinned_examples = ["o1-2024-12-17", "openai:o3-2025-04-16"]
 
 [[model]]
 provider = "openai"
-pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-9][a-z0-9.-]*?|gpt-(?:image|realtime|live|transcribe|audio|oss)[a-z0-9.-]*?|o[1-9]-(?:mini|pro|preview|deep-research)[a-z0-9-]*?|chatgpt-[a-z0-9.-]+?|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]+?|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
+pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-4](?:\.[0-9]+)?o?(?:-(?:mini|nano|turbo|preview|instruct|audio|realtime|search|transcribe|tts|codex|chat|latest|vision|pro|high|\d{4}|\d+k))*|gpt-(?:[5-9]|[1-9][0-9])[a-z0-9.-]*?|gpt-(?:image|realtime|live|transcribe|audio|oss)[a-z0-9.-]*?|o[1-9]-(?:mini|pro|preview|deep-research)[a-z0-9-]*?|chatgpt-[a-z0-9.-]+?|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]+?|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
 pinned = '-\d{4}-\d{2}-\d{2}$|-\d{4}(?:-preview)?$'
 pinned_examples = [
   "gpt-4o-2024-08-06",
@@ -140,6 +142,8 @@ pinned_examples = [
   "o1-preview-2024-09-12",
   "omni-moderation-2024-09-26",
   "gpt-4o-realtime-preview-2024-12-17",
+  "gpt-4-32k-0613",
+  "gpt-4o-search-preview-2025-03-11",
 ]
 alias_examples = [
   "gpt-4o",
@@ -167,6 +171,9 @@ counter_examples = [
   "gpt",
   "gpt-",
   "gpt-engineer",
+  "gpt-3.5-turbo-custom",
+  "gpt-4-custom",
+  "gpt-4o-mini-custom",
   "o1",
   "o3",
   "o4-button",
@@ -265,20 +272,15 @@ counter_examples = ["mistral", "mistral-common", "mistral-inference", "mistralai
 [[model]]
 provider = "cohere"
 pattern = '^(?:(?P<via>cohere)[:/])?(?P<id>command-(?:r(?:7b)?|a|light|nightly)(?:-[a-z0-9-]+)?|embed-(?:(?:english|multilingual)-(?:light-)?)?v\d(?:\.\d)?|rerank-(?:(?:english|multilingual)-)?v\d(?:\.\d)?)$'
-pinned = '-\d{2}-\d{4}$|^(?:embed|rerank)-'
+# Only dated ids are pinned; `embed-v4.0` and `rerank-v3.5` are versioned aliases the vendor can update.
+pinned = '-\d{2}-\d{4}$'
 pinned_examples = [
   "command-r-08-2024",
   "command-r-plus-08-2024",
   "command-a-03-2025",
   "command-r7b-12-2024",
-  "embed-english-v3.0",
-  "embed-multilingual-light-v3.0",
-  "embed-v4.0",
-  "rerank-v3.5",
-  "rerank-english-v3.0",
-  "cohere/embed-v4.0",
 ]
-alias_examples = ["command-r", "command-r-plus", "command-a", "command-light", "command-nightly", "cohere/command-r-plus"]
+alias_examples = ["embed-english-v3.0", "embed-multilingual-light-v3.0", "embed-v4.0", "rerank-v3.5", "rerank-english-v3.0", "cohere/embed-v4.0", "command-r", "command-r-plus", "command-a", "command-light", "command-nightly", "cohere/command-r-plus"]
 counter_examples = ["command-line", "command-palette", "command-a11y", "command", "embed", "embed-code", "rerank"]
 
 # --- Voyage --------------------------------------------------------------------------------------
@@ -286,8 +288,8 @@ counter_examples = ["command-line", "command-palette", "command-a11y", "command"
 [[model]]
 provider = "voyage"
 pattern = '^(?:(?P<via>voyage)[:/])?(?P<id>voyage-(?:[a-z]+-)*\d(?:\.\d)?(?:-[a-z]+)*|rerank-\d(?:\.\d)?(?:-lite)?)$'
-pinned = '\d'
-pinned_examples = [
+# Voyage ids carry a generation number, not a date: the vendor can update them, so they are aliases.
+alias_examples = [
   "voyage-3",
   "voyage-3.5-lite",
   "voyage-code-3",
@@ -304,8 +306,12 @@ counter_examples = ["voyage", "voyage-sdk", "voyageai", "rerank"]
 [[model]]
 provider = "meta"
 pattern = '^(?:(?P<via>meta|meta-llama|openrouter/meta-llama)[:/])?(?P<id>(?:meta-)?llama-?[0-9][a-z0-9.-]*)$'
-pinned = '\d'
-pinned_examples = ["llama-3.1-70b-instruct", "meta-llama-3-8b-instruct", "meta/llama-3.1-405b-instruct", "meta-llama/llama-3.3-70b-instruct", "llama3"]
+# Decision: open-weight ids with an explicit size name fixed weights (pinned); a bare family+version
+# (`llama3`, `llama-3.1`) is what Ollama-style tags resolve to `:latest`, which can be repointed (alias).
+# Uppercase Hugging Face repos (`meta-llama/Llama-3.3-70B-Instruct`) belong to the Hugging Face rule.
+pinned = '-\d+(?:\.\d+)?b(?:-|$)'
+pinned_examples = ["llama-3.1-70b-instruct", "meta-llama-3-8b-instruct", "meta/llama-3.1-405b-instruct", "meta-llama/llama-3.3-70b-instruct", "llama-3.1-8b-instruct"]
+alias_examples = ["llama3", "llama3.1", "llama-3.1", "meta/llama-3.1"]
 counter_examples = ["llama", "llama-cpp-python", "llama_index", "llama-index-core", "llama.png"]
 
 # --- DeepSeek ------------------------------------------------------------------------------------
@@ -338,7 +344,19 @@ pinned_examples = ["qwen-max-2025-01-25", "qwen-plus-0125"]
 alias_examples = ["qwen-max", "qwen-plus", "qwen-turbo", "qwen-max-latest", "qwen3-max", "qwen2.5-72b-instruct", "qwen/qwen-2.5-72b-instruct", "dashscope/qwen-plus"]
 counter_examples = ["qwen", "qwen-agent", "qwen-vl-utils", "qwen-code-cli"]
 
+# --- Moonshot (Kimi) -----------------------------------------------------------------------------
+
+[[model]]
+provider = "moonshot"
+pattern = '^(?:(?P<via>moonshot|moonshotai|openrouter/moonshotai)[:/])?(?P<id>kimi-(?:k[0-9][a-z0-9.-]*|latest|thinking[a-z0-9.-]*)|moonshot-v1-[a-z0-9-]+)$'
+pinned = '-\d{4}(?:-[a-z]+)?$'
+pinned_examples = ["kimi-k2-0905-preview", "moonshotai/kimi-k2-0905"]
+alias_examples = ["moonshotai/kimi-k2.5", "kimi-k2.5", "kimi-k2-thinking", "kimi-latest", "moonshot-v1-8k", "openrouter/moonshotai/kimi-k2"]
+counter_examples = ["kimi", "kimi-cli", "moonshot", "moonshotai", "moonshotai/kimi-cli"]
+
 # --- Ollama: `family[-variant]:tag`, only with a known family before the colon ----------------------
+# Same principle as Meta: a size or variant tag (`:8b`, `:instruct`) names fixed weights (pinned);
+# `:latest` is repointed by the registry (alias); a bare name without tag is the Meta/other rules' alias.
 
 [[model]]
 provider = "ollama"
@@ -367,6 +385,7 @@ counter_examples = [
   "python:3.12-slim",
 ]
 
+# Repos without `@<revision>` are aliases on purpose: the repo head can change under the same name.
 # --- Hugging Face repos: ONLY well-known orgs, and the repo name needs a dash or a digit -----------
 
 [[model]]

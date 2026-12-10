@@ -81,12 +81,14 @@ name = "OpenAI Agents SDK guardrails"
 language = "typescript"
 patterns = [
   # new Agent({ inputGuardrails: [mathGuardrail] }): identifier = first listed guardrail.
-  '''\b(?:input|output)Guardrails\s*:\s*\[?\s*(?P<identifier>[A-Za-z_$][\w$]*)?''',
+  # The identifier is only a list item (followed by `,` `]` or `}`), never `agent` in `agent.inputGuardrails.map(...)`.
+  '''\b(?:input|output)Guardrails\s*:\s*(?:\[\s*(?P<identifier>[A-Za-z_$][\w$]*)\s*[,\]}]|[^\[])''',
   '''\b(?:Input|Output)Guardrail\b\s*=''',
 ]
 examples = [
   "new Agent({ name: 'a', inputGuardrails: [mathGuardrail] })",
   "outputGuardrails: [{ name: 'pii', execute: run }]",
+  "inputGuardrails: agent.inputGuardrails.map(g => g)",
   "const g: InputGuardrail = { name: 'x', execute }",
 ]
 counter_examples = ["const inputGuardrailsEnabled = true", "guardrails: []"]
@@ -184,8 +186,10 @@ id = "llama-guard"
 name = "Llama Guard / Prompt Guard"
 language = "any"
 patterns = [
-  # Model ids used as string literals (Hugging Face repo, Groq, Together, Ollama tag...).
-  '''(?i)["'](?P<identifier>(?:[a-z0-9._-]+/)?[a-z0-9._-]*(?:llama-?guard|prompt-?guard|shieldgemma|granite-guardian|nemoguard|qwen3guard|gpt-oss-safeguard)[a-z0-9._:-]*)["']''',
+  # Model ids used as string literals (Hugging Face repo, Groq, Together, Ollama tag...). After the
+  # keyword only `-suffix`, a digit or an Ollama tag may follow, so `nemoguardrails.cli.chat` and
+  # `pkg.actions:function` (module paths) do not match.
+  '''(?i)["'](?P<identifier>(?:[a-z0-9._-]+/)?[a-z0-9._-]*(?:llama-?guard|prompt-?guard|shieldgemma|granite-guardian|nemoguard|qwen3guard|gpt-oss-safeguard)(?:-[a-z0-9._-]+|[0-9][a-z0-9._-]*)?(?::(?:latest|[a-z0-9._-]*[0-9][a-z0-9._-]*))?)["']''',
   '''\bLlamaFirewall\s*\(''',
 ]
 examples = [
@@ -195,8 +199,9 @@ examples = [
   'pipeline("text-classification", model="meta-llama/Llama-Prompt-Guard-2-86M")',
   'tok = AutoTokenizer.from_pretrained("google/shieldgemma-2b")',
   "fw = LlamaFirewall(scanners={})",
+  'model="nvidia/llama-3.1-nemoguard-8b-content-safety"',
 ]
-counter_examples = ['"bodyguard"', '"meta-llama/Llama-3.1-8B-Instruct"', '"guard"', "llama_guard = None"]
+counter_examples = ['"bodyguard"', '"meta-llama/Llama-3.1-8B-Instruct"', '"guard"', "llama_guard = None", '"nemoguardrails.cli.chat"', '"nemoguardrails.library.x.actions:y"', '"nemoguardrails"']
 
 [[guardrail]]
 id = "crewai-task-guardrail"
