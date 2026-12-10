@@ -1,0 +1,37 @@
+# agent-lock
+
+> Rust CLI that pins the observable configuration of AI agents (model, prompts, skills, tools, MCP, declared guardrails and permissions) in a deterministic `agent.lock.json`, verifies it in CI and explains changes per agent, component and field. Works with any language: the project prints a JSON manifest and pipes it in.
+
+## How to use it in a project
+
+1. Write an exporter in the project's language that builds the agent configuration from the same objects the application uses and prints a manifest v1 to stdout. It must not call the model, run tools, use the network or read secrets.
+2. `exporter | agent-lock generate -m -` writes `agent.lock.json`; commit it.
+3. CI: `exporter | agent-lock verify -m -` (exit 0 match, 1 drift, 2 invalid input/lock or missing required evidence). Optional `--require-complete prompts,tools,mcp,...`.
+4. Pull request review: `agent-lock diff base.lock.json agent.lock.json` (needs only the two locks).
+5. `agent-lock audit` shows what is pinned by content, by reference, or unresolved.
+
+## Manifest v1 (input)
+
+```json
+{"manifest_version": 1, "agents": [{
+  "id": "soporte",
+  "model": {"provider": "openai", "id": "gpt-4o-2024-08-06", "mutable": false, "options": {"temperature": 0}},
+  "prompts": [{"id": "system", "path": "prompts/system.md", "template": false}],
+  "skills": [{"id": "triage", "path": "skills/triage", "source": "optional reference"}],
+  "tools": [{"id": "crear_ticket", "description": "...", "input_schema": {"type": "object"}, "output_schema": {}}],
+  "mcp": [{"id": "tickets", "transport": "streamable-http", "server": "https://mcp.example.com/tickets", "catalog_path": "optional tools/list snapshot"}],
+  "guardrails": [{"id": "aprobacion_escrituras", "version": "v2", "config": {"requires_human": true}}],
+  "permissions": [{"id": "tickets.write", "source": "policy:support-writes"}],
+  "unresolved": {"<component>": "<reason it depends on runtime data>"}
+}]}
+```
+
+Rules: unknown fields are rejected; a missing component is recorded as unresolved (not as empty); prompts take exactly one of `path` (hashed), `text` (hashed, not stored), `sha256`, `unresolved`; items may be `{"id": "...", "unresolved": "reason"}`; paths are relative to `--root`; credential-like keys in `options`/`config` are rejected; never export filled prompts, headers, env vars or SDK objects.
+
+## Docs
+
+- [README](README.md): what the check proves and does not prove, commands, CI flow.
+- [Formats](docs/format.md): manifest and lockfile v1, canonical serialization, skill fingerprint rules.
+- [JSON Schemas](schemas/): `manifest.v1.schema.json`, `lock.v1.schema.json`.
+- [CI workflow to copy](docs/ci/agent-lock.yml).
+- [Python example (Pydantic AI)](examples/python-pydantic-ai/), [TypeScript example (Vercel AI SDK)](examples/typescript-ai-sdk/).

@@ -44,7 +44,6 @@ Set `AGENT_LOCK` to use another binary. The MCP connection `tickets` has no cata
 The contract is just JSON on stdout, so no SDK is required. The same idea in `export-manifest.mjs`:
 
 ```js
-import { readFileSync } from "node:fs";
 import { config } from "./config.mjs"; // the object your agent is built from
 
 const manifest = {
@@ -59,5 +58,7 @@ const manifest = {
 };
 process.stdout.write(JSON.stringify(manifest, null, 2) + "\n");
 ```
+
+Components left out (here `skills`, `mcp`, `permissions`) are recorded as unresolved, not as empty; give `[]` when there are none.
 
 Then `node export-manifest.mjs | agent-lock generate -m - --root . -l agent.lock.json`.

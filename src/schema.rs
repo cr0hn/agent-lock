@@ -16,14 +16,13 @@ fn canon(v: &mut Value) {
     match v {
         Value::Object(map) => {
             for (k, child) in map.iter_mut() {
-                if matches!(k.as_str(), "required" | "type") {
-                    if let Value::Array(items) = child {
-                        if items.iter().all(Value::is_string) {
-                            items.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-                            items.dedup();
-                            continue;
-                        }
-                    }
+                if matches!(k.as_str(), "required" | "type")
+                    && let Value::Array(items) = child
+                    && items.iter().all(Value::is_string)
+                {
+                    items.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+                    items.dedup();
+                    continue;
                 }
                 canon(child);
             }
@@ -128,11 +127,11 @@ fn walk(prefix: &str, old: &Value, new: &Value, out: &mut Vec<SchemaChange>) {
         if a == b {
             continue;
         }
-        if key == "items" {
-            if let (Some(a), Some(b)) = (a, b) {
-                walk(&format!("{prefix}[]"), a, b, out);
-                continue;
-            }
+        if key == "items"
+            && let (Some(a), Some(b)) = (a, b)
+        {
+            walk(&format!("{prefix}[]"), a, b, out);
+            continue;
         }
         let subject = if prefix.is_empty() {
             key.clone()

@@ -66,6 +66,8 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+type Mutation = Box<dyn Fn(&mut Value)>;
+
 fn agent(manifest: &mut Value) -> &mut Value {
     &mut manifest["agents"][0]
 }
@@ -278,7 +280,7 @@ fn invalid_inputs_exit_2_with_a_useful_message() {
     let p = Project::new();
     p.generate("manifest.json");
     let base = p.manifest();
-    let cases: Vec<(Box<dyn Fn(&mut Value)>, &str)> = vec![
+    let cases: Vec<(Mutation, &str)> = vec![
         (
             Box::new(|m| m["manifest_version"] = json!(2)),
             "unsupported manifest_version 2",
@@ -292,7 +294,7 @@ fn invalid_inputs_exit_2_with_a_useful_message() {
                 agent(m)["tools"]
                     .as_array_mut()
                     .unwrap()
-                    .push(json!({"id": "crear_ticket", "input_schema": {}}))
+                    .push(json!({"id": "crear_ticket", "input_schema": {}}));
             }),
             "duplicate id `crear_ticket`",
         ),
@@ -306,7 +308,7 @@ fn invalid_inputs_exit_2_with_a_useful_message() {
         ),
         (
             Box::new(|m| {
-                agent(m)["guardrails"][0]["config"]["nested"] = json!({"client-secret": "x"})
+                agent(m)["guardrails"][0]["config"]["nested"] = json!({"client-secret": "x"});
             }),
             "looks like a credential",
         ),
