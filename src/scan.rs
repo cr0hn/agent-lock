@@ -86,23 +86,28 @@ struct ImportSet {
     set: RegexSet,
     /// Pattern index -> index in `RuleSet::packages`.
     owner: Vec<usize>,
+    /// The patterns themselves, to check where a match starts.
+    res: Vec<Regex>,
 }
 
 impl ImportSet {
     fn new(rules: &RuleSet, eco: Ecosystem) -> Self {
         let mut patterns = Vec::new();
         let mut owner = Vec::new();
+        let mut res = Vec::new();
         for (i, r) in rules.packages.iter().enumerate() {
             if r.ecosystem == eco {
                 for re in &r.imports {
                     patterns.push(re.as_str());
                     owner.push(i);
+                    res.push(re.clone());
                 }
             }
         }
         Self {
             set: compile_set(&patterns),
             owner,
+            res,
         }
     }
 }
@@ -123,6 +128,10 @@ impl Prepared {
 
 /// Source files larger than this are skipped (minified bundles, generated code).
 const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
+/// Notebooks carry big outputs, but only their code cells are read.
+const MAX_NOTEBOOK_BYTES: u64 = 32 * 1024 * 1024;
+/// A file with more distinct model ids than this is a catalogue, not usage.
+const MAX_MODELS_PER_FILE: usize = 25;
 /// Lockfiles can be large.
 const MAX_PACKAGE_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -292,7 +301,12 @@ fn file(
         _ => None,
     };
     if let Some(lang) = lang {
-        if let Some(text) = read_text(path, MAX_SOURCE_BYTES) {
+        let limit = if ext == "ipynb" {
+            MAX_NOTEBOOK_BYTES
+        } else {
+            MAX_SOURCE_BYTES
+        };
+        if let Some(text) = read_text(path, limit) {
             let text = if ext == "ipynb" {
                 notebook_code(&text)
             } else {
@@ -377,6 +391,41 @@ fn eco_of(lang: Language) -> Ecosystem {
     }
 }
 
+/// Records the model ids among the literals; a catalogue (too many ids) is recorded as a file.
+/// Returns whether models were recorded.
+fn models_in(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lexed: &Lexed) -> bool {
+    let mut found: BTreeSet<ModelKey> = BTreeSet::new();
+    for lit in lexed
+        .literals
+        .iter()
+        .filter(|l| !l.template && l.text.len() < 200)
+    {
+        if let Some(m) = rules.model(&lit.text) {
+            let status = if m.pinned {
+                ModelStatus::Pinned
+            } else {
+                ModelStatus::Alias
+            };
+            found.insert((m.provider, m.id, status, m.version, m.via));
+        }
+    }
+    if found.len() > MAX_MODELS_PER_FILE {
+        // A catalogue lists every model of a provider: keep its hash, not its ids.
+        acc.files.entry(rel.to_owned()).or_insert_with(|| AiFile {
+            path: rel.to_owned(),
+            kind: "model-catalog".to_owned(),
+            sha256: sha256_text(text.as_bytes()),
+        });
+        false
+    } else {
+        let any = !found.is_empty();
+        for key in found {
+            insert(&mut acc.models, key, rel);
+        }
+        any
+    }
+}
+
 fn source(
     acc: &mut Acc,
     rules: &RuleSet,
@@ -396,6 +445,12 @@ fn source(
         &prepared.ts
     };
     for p in &imports.set.matches(code) {
+        if imports.res[p]
+            .find_iter(code)
+            .all(|m| in_literal(&lexed, m.start()))
+        {
+            continue;
+        }
         insert(
             &mut acc.usage,
             rules.packages[imports.owner[p]].id.clone(),
@@ -403,25 +458,7 @@ fn source(
         );
         ai = true;
     }
-    for lit in lexed
-        .literals
-        .iter()
-        .filter(|l| !l.template && l.text.len() < 200)
-    {
-        if let Some(m) = rules.model(&lit.text) {
-            let status = if m.pinned {
-                ModelStatus::Pinned
-            } else {
-                ModelStatus::Alias
-            };
-            insert(
-                &mut acc.models,
-                (m.provider, m.id, status, m.version, m.via),
-                rel,
-            );
-            ai = true;
-        }
-    }
+    ai |= models_in(acc, rules, rel, &text, &lexed);
     for r in rules
         .dynamic_models
         .iter()
@@ -447,6 +484,9 @@ fn source(
     {
         for re in &g.patterns {
             for c in re.captures_iter(code) {
+                if in_literal(&lexed, c.get(0).expect("group 0").start()) {
+                    continue;
+                }
                 let group = |n: &str| {
                     c.name(n)
                         .map(|m| m.as_str().trim_matches(['"', '\'']).to_owned())
@@ -464,12 +504,18 @@ fn source(
     }
     env_in_code(acc, rules, rel, code);
     if ai {
-        settings(acc, rules, rel, code, lang);
+        settings(acc, rules, rel, &lexed, lang);
     }
     for t in rules.tools.iter().filter(|t| t.language.applies_to(lang)) {
         for c in t.pattern.captures_iter(code) {
             let whole = c.get(0).expect("group 0");
-            let named = c.name("name").map(|m| m.as_str().to_owned());
+            if in_literal(&lexed, whole.start()) {
+                continue;
+            }
+            let named = c
+                .name("name")
+                .map(|m| m.as_str().to_owned())
+                .filter(|n| !KEYWORDS.contains(&n.as_str()));
             let is_class =
                 lang == Language::Python && code[whole.start()..].trim_start().starts_with("class");
             let tool = if is_class {
@@ -496,14 +542,18 @@ fn source(
         .filter(|r| r.language.applies_to(lang))
     {
         for c in r.pattern.captures_iter(code) {
+            let whole = c.get(0).expect("group 0");
+            if in_literal(&lexed, whole.start()) {
+                continue;
+            }
             let url = c.name("url").map(|m| sanitize_url(m.as_str()));
             let command = c
                 .name("command")
-                .map(|m| with_args(&lexed, m.as_str(), c.get(0).expect("group 0").end()));
+                .map(|m| with_args(&lexed, m.as_str(), whole.end()));
             let (package, version) = command.as_deref().map(launch_package).unwrap_or_default();
             acc.mcp.push(Mcp {
                 file: rel.to_owned(),
-                name: r.id.clone(),
+                name: mcp_name(&lexed, whole.start(), whole.end(), &r.id),
                 transport: c.name("transport").map(|m| m.as_str().to_lowercase()),
                 command: command.map(|cmd| redact_args(&cmd)),
                 url,
@@ -515,6 +565,9 @@ fn source(
     }
     for r in rules.prompts.iter().filter(|r| r.language.applies_to(lang)) {
         for m in r.pattern.find_iter(code) {
+            if in_literal(&lexed, m.start()) {
+                continue;
+            }
             if let Some(lit) = lexed.literal_at(m.end()) {
                 acc.prompts.push(Prompt {
                     file: rel.to_owned(),
@@ -525,6 +578,75 @@ fn source(
             }
         }
     }
+}
+
+/// Whether `pos` lies inside a string literal (docstrings, markdown samples), not at its opening quote.
+fn in_literal(lexed: &Lexed, pos: usize) -> bool {
+    let i = lexed.literals.partition_point(|l| l.start < pos);
+    i > 0 && pos < lexed.literals[i - 1].end
+}
+
+/// Words a rule may capture as a "name" by accident (`if (x) { return tool({`).
+const KEYWORDS: &[&str] = &[
+    "if", "else", "for", "while", "return", "switch", "case", "try", "catch", "do", "function",
+    "async", "await",
+];
+
+/// Parentheses that enclose `from..to`, innermost first (at most 3, 1500 bytes back).
+fn enclosing_calls(lexed: &Lexed, from: usize, to: usize) -> Vec<(usize, usize)> {
+    let b = lexed.code.as_bytes();
+    let mut out = Vec::new();
+    for i in (from.saturating_sub(1500)..to.min(b.len())).rev() {
+        if b[i] == b'('
+            && !in_literal(lexed, i)
+            && let Some(c) = closing(lexed, i)
+            && c >= to
+        {
+            out.push((i, c));
+            if out.len() == 3 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+static MCP_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"["']?\b(?:name|server_label|serverLabel)["']?\s*[:=]\s*"#).expect("valid regex")
+});
+static ASSIGNED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?m)^[ \t]*(?:export\s+)?(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:await\s+|new\s+)?$",
+    )
+    .expect("valid regex")
+});
+
+/// Name of an MCP server found in code: a `name`/`server_label` literal in the enclosing call,
+/// else the variable the outermost call is assigned to, else the rule id.
+/// shortcut: the variable may belong to a wrapping call (`agent = Agent(servers=[...])`).
+fn mcp_name(lexed: &Lexed, start: usize, end: usize, rule_id: &str) -> String {
+    let calls = enclosing_calls(lexed, start, end);
+    for &(open, close) in &calls {
+        for m in MCP_LABEL.find_iter(&lexed.code[open..close]) {
+            if let Some(l) = lexed
+                .literal_at(open + m.end())
+                .filter(|l| !l.template && !l.text.is_empty())
+            {
+                return l.text.clone();
+            }
+        }
+    }
+    if let Some(&(open, _)) = calls.last().filter(|_| calls.len() < 3) {
+        let code = &lexed.code;
+        let callee = code[..open]
+            .rfind(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '.')))
+            .map_or(0, |i| i + 1);
+        let line = code[..callee].rfind('\n').map_or(0, |i| i + 1);
+        if let Some(c) = ASSIGNED.captures(&code[line..callee]) {
+            return c[1].to_owned();
+        }
+    }
+    rule_id.to_owned()
 }
 
 static ENV_CODE: LazyLock<Regex> = LazyLock::new(|| {
@@ -547,13 +669,16 @@ fn env_in_code(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str) {
     }
 }
 
-fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str, lang: Language) {
+fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, lexed: &Lexed, lang: Language) {
     for s in rules
         .settings
         .iter()
         .filter(|s| s.language.applies_to(lang))
     {
-        for c in s.pattern.captures_iter(code) {
+        for c in s.pattern.captures_iter(&lexed.code) {
+            if in_literal(lexed, c.get(0).expect("group 0").start()) {
+                continue;
+            }
             let Some(v) = c.name("value") else { continue };
             let raw = v.as_str().trim().trim_matches(['"', '\'', '`']);
             if raw.is_empty() || raw.contains("${") || raw.contains('{') && s.kind == "endpoint" {
@@ -561,11 +686,12 @@ fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str, lang: Languag
             }
             let (value, provider) = if s.kind == "endpoint" {
                 let url = sanitize_url(raw);
+                // `host:port` when present: a port tells Ollama (11434) from an OTLP collector.
                 let host = url
                     .split("://")
                     .nth(1)
                     .unwrap_or(&url)
-                    .split(['/', ':'])
+                    .split('/')
                     .next()
                     .unwrap_or_default()
                     .to_owned();
@@ -596,7 +722,29 @@ pub fn sanitize_url(url: &str) -> String {
         authority.rsplit_once('@').map_or(authority, |(_, h)| h)
     );
     let clean = host_and_tail.split(['?', '#']).next().unwrap_or_default();
+    let clean = clean
+        .split('/')
+        .map(|seg| {
+            if secret_segment(seg) {
+                "<redacted>"
+            } else {
+                seg
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/");
     format!("{scheme}://{clean}")
+}
+
+/// A URL path segment that is a key: known secret prefix, or a long alphanumeric token mixing
+/// letters and digits. Placeholders (`[ID]`, `<your-key>`, `YOUR_KEY`) are left alone.
+/// shortcut: tokens with `-`/`_` inside are not caught unless prefixed, to keep slugs.
+fn secret_segment(seg: &str) -> bool {
+    looks_like_secret(seg)
+        || seg.len() >= 24
+            && seg.bytes().all(|b| b.is_ascii_alphanumeric())
+            && seg.bytes().any(|b| b.is_ascii_digit())
+            && seg.bytes().any(|b| b.is_ascii_alphabetic())
 }
 
 /// Whether a flag or variable name (`--api-key`, `OPENAI_API_KEY`) names a credential.
@@ -1250,6 +1398,90 @@ fn enclosing_const(code: &str, start: usize) -> Option<String> {
     balanced(rest).then(|| m[1].to_owned())
 }
 
+/// Key and start of the value of an object entry `key: value` (key bare or quoted).
+fn entry_key(lexed: &Lexed, a: usize, b: usize) -> Option<(String, usize)> {
+    let code = &lexed.code;
+    let a = a + (code[a..b].len() - code[a..b].trim_start().len());
+    let lit = lexed
+        .literals
+        .binary_search_by_key(&a, |l| l.start)
+        .ok()
+        .map(|i| &lexed.literals[i])
+        .filter(|l| l.end <= b);
+    let colon = lit.map_or(a, |l| l.end) + code[lit.map_or(a, |l| l.end)..b].find(':')?;
+    let key = lit.map_or_else(|| code[a..colon].trim().to_owned(), |l| l.text.clone());
+    Some((key, colon + 1))
+}
+
+/// Params of a `z.object({...})` whose `(` is at `zopen`, and its normalized text.
+fn zod_params(lexed: &Lexed, zopen: usize) -> Option<(Vec<String>, String)> {
+    let zclose = closing(lexed, zopen)?;
+    let mut params = Vec::new();
+    if let Some(brace) = lexed.code[zopen..zclose].find('{').map(|i| i + zopen)
+        && let Some(bclose) = closing(lexed, brace)
+    {
+        for (a, b) in split_top(lexed, brace + 1, bclose) {
+            let entry = &lexed.code[a..b];
+            let Some((key, expr)) = entry.split_once(':') else {
+                continue;
+            };
+            let key_lit = lexed.literal_at(a).filter(|l| l.end <= b);
+            let key = key_lit.map_or_else(|| key.trim().to_owned(), |l| l.text.clone());
+            let optional = [".optional()", ".nullish()", ".default("]
+                .iter()
+                .any(|o| expr.contains(o));
+            params.push(if optional { format!("{key}?") } else { key });
+        }
+    }
+    // `z.object({ _: z.string().optional() })` is how a tool without arguments is declared.
+    if params.len() == 1 && params[0].trim_end_matches('?') == "_" {
+        params.clear();
+    }
+    Some((params, normalize_ws(&lexed.code[zopen..=zclose])))
+}
+
+/// Params of a JSON-schema literal `{ type: 'object', properties: {...}, required: [...] }`
+/// whose `{` is at `brace`; a property is optional unless listed in `required`.
+fn json_schema_params(lexed: &Lexed, brace: usize) -> Option<(Vec<String>, String)> {
+    let bclose = closing(lexed, brace)?;
+    let mut props = None;
+    let mut required: Vec<&str> = Vec::new();
+    for (a, b) in split_top(lexed, brace + 1, bclose) {
+        let Some((key, v)) = entry_key(lexed, a, b) else {
+            continue;
+        };
+        let v = v + (lexed.code[v..b].len() - lexed.code[v..b].trim_start().len());
+        match key.as_str() {
+            "properties" if lexed.code[v..].starts_with('{') => props = Some(v),
+            "required" if lexed.code[v..].starts_with('[') => {
+                if let Some(c) = closing(lexed, v) {
+                    required = lexed
+                        .literals
+                        .iter()
+                        .filter(|l| l.start > v && l.end <= c && !l.template)
+                        .map(|l| l.text.as_str())
+                        .collect();
+                }
+            }
+            _ => {}
+        }
+    }
+    let open = props?;
+    let close = closing(lexed, open)?;
+    let params = split_top(lexed, open + 1, close)
+        .into_iter()
+        .filter_map(|(a, b)| entry_key(lexed, a, b))
+        .map(|(k, _)| {
+            if required.contains(&k.as_str()) {
+                k
+            } else {
+                format!("{k}?")
+            }
+        })
+        .collect();
+    Some((params, normalize_ws(&lexed.code[brace..=bclose])))
+}
+
 fn ts_tool(
     lexed: &Lexed,
     start: usize,
@@ -1258,63 +1490,66 @@ fn ts_tool(
 ) -> Option<(String, Vec<String>, String)> {
     let open = lexed.code[start..end].rfind('(').map(|i| i + start)?;
     let close = closing(lexed, open)?;
-    // Keys are read at depth 1 of the first object argument: `execute` bodies are not config.
-    let entries = lexed.code[open..close]
-        .find('{')
-        .map(|i| i + open)
-        .and_then(|brace| Some((brace, closing(lexed, brace)?)))
-        .map(|(brace, bclose)| split_top(lexed, brace + 1, bclose))
+    // `server.tool("name", ...)`: the name is the first argument, not a key.
+    let positional = lexed.literal_at(open + 1).is_some();
+    // Keys are read at depth 1 of the first object-literal argument, in any position:
+    // `execute` bodies are not config and `tool(fn, { name })` keeps it second.
+    let entries = split_top(lexed, open + 1, close)
+        .into_iter()
+        .find(|&(a, b)| lexed.code[a..b].trim_start().starts_with('{'))
+        .and_then(|(a, b)| {
+            let brace = a + (lexed.code[a..b].len() - lexed.code[a..b].trim_start().len());
+            Some(split_top(lexed, brace + 1, closing(lexed, brace)?))
+        })
         .unwrap_or_default();
-    // Start of the value of key `key` among the entries, if declared.
+    // Start of the value of key `key` among the entries, if declared (a shorthand `{ name }`
+    // has an empty value).
     let field_pos = |key: &str| -> Option<usize> {
         entries.iter().find_map(|&(a, b)| {
             let text = &lexed.code[a..b];
-            let rest = text.trim_start().strip_prefix(key)?;
-            let value = rest.trim_start().strip_prefix(':')?;
+            let rest = text.trim_start().strip_prefix(key)?.trim_start();
+            if rest.trim_end().is_empty() {
+                return Some(b);
+            }
+            let value = rest.strip_prefix(':')?;
             Some(b - value.len())
         })
     };
     let field = |key: &str| -> Option<&Literal> { lexed.literal_at(field_pos(key)?) };
-    // A declared `name`/`id` is what the model sees; the variable name is the fallback.
-    let name = field("name")
-        .or_else(|| field("id"))
-        .map(|l| l.text.clone())
-        .or(named)
-        .or_else(|| enclosing_const(&lexed.code, start))?;
+    // A declared `name`/`id` is what the model sees. If one exists but is not a literal the
+    // name is dynamic: the tool is skipped, never named after a variable.
+    let literal = ["name", "id"]
+        .iter()
+        .find_map(|k| field(k).filter(|l| !l.template))
+        .map(|l| l.text.clone());
+    let dynamic = ["name", "id"].iter().any(|k| field_pos(k).is_some());
+    let name = if positional {
+        named
+    } else if literal.is_some() {
+        literal
+    } else if dynamic {
+        None
+    } else {
+        named.or_else(|| enclosing_const(&lexed.code, start))
+    }?;
     let description = field("description")
         .map(|l| l.text.clone())
         .unwrap_or_default();
-    let mut params = Vec::new();
-    let mut schema_text = String::new();
-    let zopen = ["inputSchema", "parameters", "schema"]
+    let (params, schema_text) = ["inputSchema", "input_schema", "parameters", "schema"]
         .iter()
         .filter_map(|k| field_pos(k))
         .find_map(|p| {
             let at = lexed.code[p..].trim_start();
-            let m = ZOD_OBJECT.find(at)?;
-            Some(lexed.code.len() - at.len() + m.end() - 1)
-        });
-    if let Some(zopen) = zopen
-        && let Some(zclose) = closing(lexed, zopen)
-    {
-        schema_text = normalize_ws(&lexed.code[zopen..=zclose]);
-        if let Some(brace) = lexed.code[zopen..zclose].find('{').map(|i| i + zopen)
-            && let Some(bclose) = closing(lexed, brace)
-        {
-            for (a, b) in split_top(lexed, brace + 1, bclose) {
-                let entry = &lexed.code[a..b];
-                let Some((key, expr)) = entry.split_once(':') else {
-                    continue;
-                };
-                let key_lit = lexed.literal_at(a).filter(|l| l.end <= b);
-                let key = key_lit.map_or_else(|| key.trim().to_owned(), |l| l.text.clone());
-                let optional = [".optional()", ".nullish()", ".default("]
-                    .iter()
-                    .any(|o| expr.contains(o));
-                params.push(if optional { format!("{key}?") } else { key });
+            let at_pos = lexed.code.len() - at.len();
+            if let Some(m) = ZOD_OBJECT.find(at) {
+                zod_params(lexed, at_pos + m.end() - 1)
+            } else if at.starts_with('{') {
+                json_schema_params(lexed, at_pos)
+            } else {
+                None
             }
-        }
-    }
+        })
+        .unwrap_or_default();
     let decl = format!("{description}\n{schema_text}");
     Some((name, params, sha256_text(decl.as_bytes())))
 }
@@ -1822,5 +2057,164 @@ mod tests {
         assert!(map.contains_key(&key("other", "g1", None)));
         map.remove(&key("bedrock", "g1", Some("2")));
         assert_eq!(map.len(), 3);
+    }
+
+    fn acc_of(src: &str, rel: &str, lang: Language) -> Acc {
+        let rules = RuleSet::embedded().unwrap();
+        let mut acc = Acc::default();
+        source(&mut acc, &rules, &Prepared::new(&rules), rel, src, lang);
+        acc
+    }
+
+    fn ts_tools(src: &str) -> Vec<Tool> {
+        tools_of(src, "a.ts", Language::Typescript)
+    }
+
+    #[test]
+    fn model_catalogs_are_hashed_not_listed() {
+        let ids = |n: usize| {
+            (1..=n)
+                .map(|i| format!("  \"gpt-4o-2024-05-{i:02}\",\n"))
+                .collect::<Vec<_>>()
+                .concat()
+        };
+        let big = acc_of(
+            &format!("export const m = [\n{}];\n", ids(30)),
+            "c.ts",
+            Language::Typescript,
+        );
+        assert!(big.models.is_empty());
+        assert_eq!(big.files["c.ts"].kind, "model-catalog");
+        let small = acc_of(
+            &format!("export const m = [\n{}];\n", ids(3)),
+            "c.ts",
+            Language::Typescript,
+        );
+        assert_eq!(small.models.len(), 3);
+        assert!(small.files.is_empty());
+    }
+
+    #[test]
+    fn matches_inside_string_literals_are_ignored() {
+        let py = "def f():\n    \"\"\"Example:\n\n    @tool\n    def my_tool(a):\n        pass\n    \"\"\"\n\n@tool\ndef real(a):\n    pass\n";
+        let names: Vec<String> = tools_of(py, "a.py", Language::Python)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["real"]);
+        let a = acc_of(
+            "const s = `\nconst x = tool({ name: 'ghost' })\n`;\n",
+            "a.ts",
+            Language::Typescript,
+        );
+        assert_eq!(a.tools.len(), 0);
+        let lexed = lex("a = 'xyz'", Language::Python);
+        assert!(!in_literal(&lexed, 4));
+        assert!(in_literal(&lexed, 5));
+        assert!(!in_literal(&lexed, 9));
+    }
+
+    #[test]
+    fn dynamic_ts_tool_names_are_skipped() {
+        let src = "const tools = specs.map((s) => createTool({ name: s.function.name, description: 'd' }));\nconst short = tool({ name, description: 'd' });\n";
+        assert_eq!(ts_tools(src).len(), 0);
+        let ok = ts_tools("const t = createTool({ name: 'x', description: 'd' });");
+        assert_eq!(ok[0].name, "x");
+    }
+
+    #[test]
+    fn langchain_tool_reads_the_second_argument() {
+        let src = "const calc = tool(async ({ a, b }) => { return a + b; }, {\n  name: \"calculator\",\n  description: \"adds\",\n  schema: z.object({ a: z.number(), b: z.number().optional() }),\n});";
+        let t = ts_tools(src);
+        assert_eq!(t[0].name, "calculator");
+        assert_eq!(t[0].params, ["a", "b?"]);
+    }
+
+    #[test]
+    fn json_schema_params_and_empty_zod() {
+        let src = "const t = betaTool({ name: 'bash', description: 'd', input_schema: { type: 'object', properties: { command: { type: 'string' }, \"path\": { type: 'string' } }, required: ['command'] }, run: () => 1 });";
+        let t = ts_tools(src);
+        assert_eq!(t[0].name, "bash");
+        assert_eq!(t[0].params, ["command", "path?"]);
+        let empty = ts_tools(
+            "const e = tool({ description: 'd', inputSchema: z.object({}), execute: async () => 1 });",
+        );
+        assert!(empty[0].params.is_empty(), "{:?}", empty[0].params);
+        let strands = ts_tools(
+            "const e = tool({ name: 'e', description: 'd', inputSchema: z.object({ _: z.string().optional() }) });",
+        );
+        assert!(strands[0].params.is_empty(), "{:?}", strands[0].params);
+    }
+
+    #[test]
+    fn keyword_names_are_not_tool_names() {
+        let src =
+            "function f(x) {\n  if (x) { return tool({ name: 'real', description: 'd' }); }\n}\n";
+        let t = ts_tools(src);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].name, "real");
+    }
+
+    #[test]
+    fn mcp_names_come_from_labels_then_variables_then_the_rule() {
+        let py = "github = StdioServerParameters(command=\"npx\", args=[\"-y\", \"p@1\"])\nHostedMCPTool(tool_config={\"type\": \"mcp\", \"server_label\": \"docs\", \"server_url\": \"https://x.io/mcp\"})\nStdioServerParameters(command=\"uvx\")\n";
+        let names: Vec<String> = acc_of(py, "a.py", Language::Python)
+            .mcp
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        assert!(names.contains(&"github".to_owned()), "{names:?}");
+        assert!(names.contains(&"docs".to_owned()), "{names:?}");
+        assert!(
+            names.contains(&"mcp-stdio-server-parameters".to_owned()),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn url_path_keys_are_redacted_placeholders_stay() {
+        assert_eq!(
+            sanitize_url("https://mcp.x.io/s/AbC123dEf456GhI789jKl012mN/mcp"),
+            "https://mcp.x.io/s/<redacted>/mcp"
+        );
+        assert_eq!(
+            sanitize_url("https://x.io/sk-abc123/mcp"),
+            "https://x.io/<redacted>/mcp"
+        );
+        for u in [
+            "https://x.io/[YOUR_SERVER_ID]/mcp",
+            "https://x.io/YOUR_MCP_KEY",
+            "https://x.io/<your-server-id>/mcp",
+            "https://x.io/api/v1/some-long-descriptive-server-name",
+        ] {
+            assert_eq!(sanitize_url(u), u);
+        }
+    }
+
+    #[test]
+    fn host_port_tells_ollama_from_other_local_services() {
+        let rules = RuleSet::embedded().unwrap();
+        assert_eq!(rules.host_provider("localhost:11434"), Some("ollama"));
+        assert_eq!(rules.host_provider("ollama"), Some("ollama"));
+        assert_eq!(rules.host_provider("localhost:4317"), None);
+        assert_eq!(rules.host_provider("api.openai.com:443"), Some("openai"));
+    }
+
+    #[test]
+    fn notebooks_may_be_bigger_than_sources() {
+        let d = tempfile::tempdir().unwrap();
+        let nb = d.path().join("n.ipynb");
+        let out = "x".repeat(3 * 1024 * 1024);
+        let doc = format!(
+            "{{\"cells\":[{{\"cell_type\":\"code\",\"source\":[\"import anthropic\\n\"],\"outputs\":[\"{out}\"]}}]}}"
+        );
+        fs::write(&nb, doc).unwrap();
+        let rules = RuleSet::embedded().unwrap();
+        let lock = scan(d.path(), &rules, false).unwrap();
+        assert!(
+            lock.components
+                .iter()
+                .any(|c| c.id == "anthropic-sdk-python")
+        );
     }
 }

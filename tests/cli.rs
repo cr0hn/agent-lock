@@ -741,3 +741,119 @@ fn versionless_guardrail_duplicate_is_dropped() {
         ]
     );
 }
+
+fn toml_to_json(s: &str) -> Value {
+    let t: toml::Table = s.parse().unwrap();
+    serde_json::to_value(t).unwrap()
+}
+
+fn names(lock: &Value, section: &str) -> Vec<String> {
+    lock[section]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| t["name"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+fn project_with(files: &[(&str, &str)]) -> Project {
+    let p = Project::new(TS);
+    for (rel, text) in files {
+        fs::write(p.path(rel), text).unwrap();
+    }
+    p
+}
+
+#[test]
+fn model_catalogs_become_one_file_entry() {
+    let ids = (1..=30)
+        .map(|i| format!("  \"gpt-4o-2024-05-{i:02}\",\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let p = project_with(&[
+        (
+            "src/catalog.ts",
+            &format!("export const all = [\n{ids}];\n"),
+        ),
+        (
+            "src/few.ts",
+            "export const m = ['gpt-4o-2024-05-01', 'gpt-4o-2024-05-02'];\n",
+        ),
+    ]);
+    p.generate();
+    let lock = toml_to_json(&p.lock());
+    let files = lock["file"].as_array().unwrap();
+    assert!(
+        files
+            .iter()
+            .any(|f| f["path"] == "src/catalog.ts" && f["kind"] == "model-catalog"),
+        "{lock}"
+    );
+    let models = lock["model"].as_array().unwrap();
+    assert!(
+        models.iter().all(|m| m["id"] != "gpt-4o-2024-05-30"),
+        "{lock}"
+    );
+    assert!(
+        models.iter().any(|m| m["id"] == "gpt-4o-2024-05-02"),
+        "{lock}"
+    );
+}
+
+#[test]
+fn tools_inside_string_literals_are_not_recorded() {
+    let p = project_with(&[(
+        "src/doc.py",
+        "from langchain_core.tools import tool\n\ndef f():\n    \"\"\"Example:\n\n    @tool\n    def my_tool(a):\n        pass\n    \"\"\"\n\n@tool\ndef real(a):\n    pass\n",
+    )]);
+    p.generate();
+    let n = names(&toml_to_json(&p.lock()), "tool");
+    assert!(n.contains(&"real".to_owned()), "{n:?}");
+    assert!(!n.contains(&"my_tool".to_owned()), "{n:?}");
+}
+
+#[test]
+fn dynamic_ts_tool_names_skip_the_tool() {
+    let p = project_with(&[(
+        "src/dyn.ts",
+        "import { createTool } from '@mastra/core';\nconst tools = specs.map((s) => createTool({ name: s.function.name, description: 'd' }));\n",
+    )]);
+    p.generate();
+    let n = names(&toml_to_json(&p.lock()), "tool");
+    assert!(!n.contains(&"tools".to_owned()), "{n:?}");
+}
+
+#[test]
+fn langchain_tool_and_json_schema_params() {
+    let p = project_with(&[(
+        "src/lc.ts",
+        "import { tool } from '@langchain/core/tools';\nimport { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema';\nconst calc = tool(async ({ a, b }) => { return a + b; }, {\n  name: 'calculator',\n  description: 'adds',\n  schema: z.object({ a: z.number(), b: z.number().optional() }),\n});\nconst sh = betaTool({ name: 'bash', description: 'd', input_schema: { type: 'object', properties: { command: { type: 'string' }, path: { type: 'string' } }, required: ['command'] }, run: () => 'x' });\nconst nop = tool({ name: 'nop', description: 'd', inputSchema: z.object({ _: z.string().optional() }) });\n",
+    )]);
+    p.generate();
+    let lock = p.lock();
+    for expected in [
+        "name = \"calculator\"",
+        "params = [\"a\", \"b?\"]",
+        "name = \"bash\"",
+        "params = [\"command\", \"path?\"]",
+        "name = \"nop\"",
+    ] {
+        assert!(lock.contains(expected), "missing {expected:?} in:\n{lock}");
+    }
+    assert!(!lock.contains("\"_?\""), "{lock}");
+}
+
+#[test]
+fn mcp_servers_in_code_get_a_real_name() {
+    let p = project_with(&[(
+        "src/mcp.py",
+        "from agents.mcp import MCPServerStdio\nfrom mcp import StdioServerParameters\n\ngithub = StdioServerParameters(command=\"npx\", args=[\"-y\", \"pkg@1\"])\n",
+    )]);
+    p.generate();
+    let n = names(&toml_to_json(&p.lock()), "mcp");
+    assert!(n.contains(&"github".to_owned()), "{n:?}");
+    assert!(
+        !n.contains(&"mcp-stdio-server-parameters".to_owned()),
+        "{n:?}"
+    );
+}

@@ -207,68 +207,68 @@ examples = ["LITELLM_MASTER_KEY"]
 
 [[host]]
 provider = "openai"
-pattern = '^api\.openai\.com$'
+pattern = '^api\.openai\.com(?::\d+)?$'
 examples = ["api.openai.com"]
 
 [[host]]
 provider = "azure-openai"
-pattern = '\.(?:openai\.azure\.com|cognitiveservices\.azure\.com|services\.ai\.azure\.com)$'
+pattern = '\.(?:openai\.azure\.com|cognitiveservices\.azure\.com|services\.ai\.azure\.com)(?::\d+)?$'
 examples = ["myres.openai.azure.com"]
 
 [[host]]
 provider = "anthropic"
-pattern = '^api\.anthropic\.com$'
+pattern = '^api\.anthropic\.com(?::\d+)?$'
 examples = ["api.anthropic.com"]
 
 [[host]]
 provider = "bedrock"
-pattern = '^bedrock(?:-runtime|-agent-runtime)?(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com$'
+pattern = '^bedrock(?:-runtime|-agent-runtime)?(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com(?::\d+)?$'
 examples = ["bedrock-runtime.eu-west-1.amazonaws.com"]
 
 [[host]]
 provider = "google"
-pattern = '(?:^generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com)$'
+pattern = '(?:^generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com)(?::\d+)?$'
 examples = ["generativelanguage.googleapis.com", "europe-west4-aiplatform.googleapis.com"]
 
 [[host]]
 provider = "deepseek"
-pattern = '^api\.deepseek\.com$'
+pattern = '^api\.deepseek\.com(?::\d+)?$'
 examples = ["api.deepseek.com"]
 
 [[host]]
 provider = "xai"
-pattern = '^api\.x\.ai$'
+pattern = '^api\.x\.ai(?::\d+)?$'
 examples = ["api.x.ai"]
 
 [[host]]
 provider = "groq"
-pattern = '^api\.groq\.com$'
+pattern = '^api\.groq\.com(?::\d+)?$'
 examples = ["api.groq.com"]
 
 [[host]]
 provider = "together"
-pattern = '^api\.together\.(?:xyz|ai)$'
+pattern = '^api\.together\.(?:xyz|ai)(?::\d+)?$'
 examples = ["api.together.xyz"]
 
 [[host]]
 provider = "fireworks"
-pattern = '^api\.fireworks\.ai$'
+pattern = '^api\.fireworks\.ai(?::\d+)?$'
 examples = ["api.fireworks.ai"]
 
 [[host]]
 provider = "openrouter"
-pattern = '^openrouter\.ai$'
+pattern = '^openrouter\.ai(?::\d+)?$'
 examples = ["openrouter.ai"]
 
 [[host]]
 provider = "mistral"
-pattern = '^api\.mistral\.ai$'
+pattern = '^api\.mistral\.ai(?::\d+)?$'
 examples = ["api.mistral.ai"]
 
 [[host]]
 provider = "ollama"
-pattern = '^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|ollama)$'
-examples = ["localhost"]
+pattern = '^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal|ollama):11434$|^ollama(?::\d+)?$'
+examples = ["localhost:11434", "host.docker.internal:11434", "ollama", "ollama:8080"]
 
 # --- AI files: hashed, never stored. First matching glob wins. ---
 

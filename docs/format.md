@@ -42,7 +42,9 @@ Manifests and lockfiles read: `pyproject.toml` (PEP 621, dependency groups, Poet
 `status` is `pinned` (dated snapshot or explicit version), `alias` (a name the provider can
 point to a different model) or `dynamic` (chosen at runtime, e.g. `model=os.environ["X"]`;
 then `provider` is `unknown` and `id` is `env:X`). Model ids are read only from string
-literals, never from comments.
+literals, never from comments. A file with more than 25 distinct model ids is a catalogue
+(generated model lists), not usage: its ids are not recorded as models; the file is a
+`[[file]]` with `kind = "model-catalog"` and its sha256, so changes are still caught.
 
 **guardrail**: `id`, `name`, `identifier` and `version` when the code shows them (e.g. a
 Bedrock guardrail id and version), `files`. An entry without `version` is dropped, per file,
@@ -51,7 +53,7 @@ when the same id and identifier appear with a `version` in that file.
 **setting**: `kind` (`parameter`, `endpoint`, `region`, `api-version`, `header`), `name`,
 `value`, `provider` (deduced from an endpoint host), `files`. Only literals are recorded, and
 only in files that import an AI library or contain a model id. URLs lose user info, query
-string and fragment.
+string and fragment; path segments that look like keys (`sk-`/`ghp_` prefixes, or 24+ letters and digits) become `<redacted>`, placeholders such as `[YOUR_ID]` stay. Hosts are matched with their port (`localhost:11434` is Ollama, `localhost:4317` is not).
 
 **env**: `name`, `provider`, `files`. Names come from code (`os.environ`, `os.getenv`,
 `process.env`, `import.meta.env`, `Deno.env.get`), example env files (`.env.example`,
@@ -66,8 +68,14 @@ the `name` class attribute (else the class name) is the tool name, `params` come
 the `_run` signature. TypeScript: `name`/`id`/`description`/schema are read only at the top
 level of the first object argument (never from `execute` bodies); a call without `name` or `id`
 takes the variable it is assigned to (`const x = tool({...})`) and is skipped if there is none.
+The object is the first object-literal argument in any position (`tool(fn, { name, schema })`).
+A `name`/`id` that is not a literal (`name: spec.function.name`) makes the name dynamic: the
+tool is skipped, never named after a variable. Params come from `z.object({...})` or a
+JSON-schema literal (`input_schema`/`inputSchema`/`parameters` with `properties`; `?` unless
+listed in `required`); `z.object({})` gives none. Matches that start inside a string literal
+(docstrings, code samples) are ignored by every code rule.
 
-**mcp**: `file`, `name`, `transport`, `command` (stdio; credential-like flag values and
+**mcp**: `file`, `name` (a `name`/`server_label` literal in the call, else the variable it is assigned to, else the rule id), `transport`, `command` (stdio; credential-like flag values and
 token-looking arguments replaced by `<redacted>`), `url` (sanitized), `package` and
 `version` when the command launches a package (`npx pkg@1.2.3`, `uvx pkg==1.0`,
 `docker run image:tag`), `env` (variable names only). Headers are never read.
@@ -105,4 +113,4 @@ The root is walked respecting `.gitignore`, `.ignore` and git excludes. Always s
 files `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*` and `*.test-d.ts`. The
 check applies to paths below the scanned root; the root itself is never skipped. Source files: `.py`, `.pyi`, `.ipynb` (code
 cells), `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts` (not `.min.js` or
-`.d.ts`), up to 2 MiB each. Lockfiles up to 64 MiB.
+`.d.ts`), up to 2 MiB each (notebooks up to 32 MiB: only code cells are read). Lockfiles up to 64 MiB.
