@@ -299,7 +299,7 @@ globs = ["**/*.prompt", "**/*.prompty", "**/*.prompt.yml", "**/*.prompt.yaml", "
 
 [[file]]
 kind = "agent-config"
-globs = ["**/langgraph.json", "**/crewai/config/*.yaml", "**/config/agents.yaml", "**/config/tasks.yaml", "**/promptfooconfig.yaml", "**/promptfooconfig.yml", "**/.claude/settings.json"]
+globs = ["**/langgraph.json", "**/crewai/config/*.yaml", "**/config/agents.yaml", "**/config/tasks.yaml", "**/promptfooconfig.yaml", "**/promptfooconfig.yml", "**/.claude/settings.json", "**/.continue/config.yaml", "**/.continue/config.json", "**/.aider.conf.yml", "**/OAI_CONFIG_LIST", "**/OAI_CONFIG_LIST.json", "**/.codex/config.toml", "**/goose/config.yaml"]
 
 [[file]]
 kind = "guardrail-config"

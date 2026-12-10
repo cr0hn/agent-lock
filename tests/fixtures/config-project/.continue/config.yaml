@@ -1,0 +1,18 @@
+models:
+  - name: GPT-4
+    provider: openai
+    model: gpt-4
+    apiBase: https://proxy.example.com/v1
+    apiKey: sk-continue-LITERAL-SECRET-4
+    defaultCompletionOptions:
+      temperature: 0.5
+      maxTokens: 2000
+  - name: Local
+    provider: ollama
+    model: mycorp-finetune
+mcpServers:
+  - name: DevServer
+    command: npx
+    args: ["-y", "dev-server@2.0.1"]
+    env:
+      PORT: "3000"

@@ -6,6 +6,7 @@
 //! -> [`lock`] (canonical TOML) -> [`diff`] / [`audit`] / [`cyclonedx`].
 
 pub mod audit;
+mod config;
 pub mod cyclonedx;
 pub mod diff;
 pub mod error;

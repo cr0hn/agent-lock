@@ -1,0 +1,9 @@
+GOOSE_PROVIDER: anthropic
+GOOSE_MODEL: claude-sonnet-4-5-20250929
+GOOSE_TEMPERATURE: 0.7
+extensions:
+  filesystem:
+    type: stdio
+    cmd: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+    envs: {GOOSE_FS_TOKEN: goose-LITERAL-SECRET-9}

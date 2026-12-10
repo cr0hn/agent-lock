@@ -1,0 +1,4 @@
+{
+  "model": "claude-opus-4-1-20250805",
+  "env": {"ANTHROPIC_API_KEY": "sk-ant-claude-LITERAL-SECRET-7"}
+}

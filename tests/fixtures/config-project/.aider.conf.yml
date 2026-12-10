@@ -1,0 +1,5 @@
+model: sonnet
+weak-model: gpt-4o-mini
+openai-api-key: sk-aider-LITERAL-SECRET-5
+set-env:
+  - AZURE_API_VERSION=2024-02-01

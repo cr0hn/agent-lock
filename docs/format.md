@@ -84,8 +84,37 @@ token-looking arguments replaced by `<redacted>`), `url` (sanitized), `package` 
 values (the hash covers the template, never runtime text). The text is never stored.
 
 **file**: `path`, `kind` (`mcp-config`, `skill`, `agent-instructions`, `subagent`,
-`command`, `prompt`, `agent-config`, `guardrail-config`), `sha256`. A skill is the directory
+`command`, `prompt`, `agent-config` (also every AI config file above), `guardrail-config`), `sha256`. A skill is the directory
 that contains `SKILL.md`, fingerprinted as a whole.
+
+## AI config files
+
+Known formats only (no "any YAML with a model key"). Each file is a `[[file]]` with
+`kind = "agent-config"` and its sha256, and only the documented keys below are read; every other
+key, including every key that looks secret (`api_key`, `apiKey`, tokens, `Authorization` and other
+headers, `master_key`, env values), is never read, so no secret value can reach `ai.lock`.
+Model ids go through the same rules as code (provider, `pinned`/`alias`); an id the rules do not
+know keeps the provider the format states, else `unknown`, with status `alias`. A model value that
+is a reference (`os.environ/X`, `${X}`) is `dynamic` with id `env:X`. In every file, each
+`os.environ/X` and `${X}` reference in a value becomes an `[[env]]` entry (name only; a
+`${X:-default}` default is dropped); a name no rule ties to a provider gets provider `unknown`.
+Endpoints are sanitized like code endpoints.
+
+| File | Keys read | Doc |
+|---|---|---|
+| LiteLLM proxy (`litellm*.yaml`, or any `config.yaml` with a `model_list`) | `model_list[].litellm_params`: `model`, `api_base`, `api_version`, `temperature`, `max_tokens`. `model_name` is the client alias and is not recorded. | docs.litellm.ai/docs/proxy/configs |
+| CrewAI `config/agents.yaml` | `llm` per agent. `tasks.yaml` is hashed only (no model or tool keys documented). | docs.crewai.com/en/concepts/llms |
+| LangGraph `langgraph.json` | Names of the `env` object. Graphs, dependencies and an `env` file name are covered by the hash. | docs.langchain.com/langsmith/application-structure |
+| promptfoo `promptfooconfig.yaml` / `.yml` | `providers` (string ids like `openai:gpt-4o`, or objects with `id` and `config.temperature`). `file://`, `exec:`, `python:`, `golang:`, `http(s):`, `ws(s):`, `webhook:` and `echo` ids are not models. | promptfoo.dev/docs/configuration/guide |
+| Continue `.continue/config.yaml` / `config.json` | `models[]`: `provider`, `model`, `apiBase`, `defaultCompletionOptions` / `completionOptions` (`temperature`, `maxTokens`); `mcpServers[]` (`name`, `command`, `args`, `env` names); legacy `experimental.modelContextProtocolServers[].transport`. | docs.continue.dev/reference, docs.continue.dev/reference/json-reference |
+| Aider `.aider.conf.yml` | `model`, `weak-model`, `editor-model`, `openai-api-base`, names in `set-env` (`NAME=value`). | aider.chat/docs/config/aider_conf.html |
+| AutoGen `OAI_CONFIG_LIST` (also `.json`) | `model`, `api_type` (provider), `base_url`, `api_version`. | microsoft.github.io/autogen/0.2/docs/topics/llm_configuration |
+| Claude Code `.claude/settings.json` | `model`, names of `env`. | code.claude.com/docs/en/settings |
+| Codex `.codex/config.toml` | `model`, `model_provider` (default `openai`), `model_reasoning_effort`, `model_providers.*` (`base_url`, `env_key` name), `mcp_servers.*` (`command`, `args`, `url`, `env` names, `bearer_token_env_var` name). | developers.openai.com/codex/config-file/config-reference |
+| Goose `goose/config.yaml` | `GOOSE_PROVIDER`, `GOOSE_MODEL`, `GOOSE_TEMPERATURE`, `active_provider`, `providers.*.model`, `extensions` of type `stdio` (`cmd`, `args`, `envs` and `env_keys` names) and `streamable_http` (`uri`) as `[[mcp]]`. | goose-docs.ai/docs/guides/config-files |
+
+Dropped because they could not be verified against an official page: CrewAI `tasks.yaml` keys and
+Aider `*-api-base` keys other than `openai-api-base`.
 
 ## Determinism
 

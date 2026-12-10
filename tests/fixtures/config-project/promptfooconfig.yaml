@@ -1,0 +1,6 @@
+providers:
+  - openai:gpt-4o
+  - id: anthropic:messages:claude-sonnet-4-5-20250929
+    config:
+      temperature: 0.9
+      apiKey: sk-promptfoo-LITERAL-SECRET-3

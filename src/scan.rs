@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use regex::{Regex, RegexSet, RegexSetBuilder};
 use serde_json::Value;
 
+use crate::config;
 use crate::error::{Error, Result};
 use crate::hash::{fingerprint, sha256_text};
 use crate::lexer::{Lexed, Literal, lex};
@@ -306,6 +307,25 @@ fn file(
             }
         }
     }
+    let is_config = matches
+        .first()
+        .is_some_and(|&i| rules.files[i].kind == "agent-config");
+    if (is_config || config::litellm_candidate(name))
+        && let Some(text) = read_text(path, MAX_SOURCE_BYTES)
+        && let Some(facts) = config::parse(rel, &text)
+    {
+        if !is_config {
+            acc.files.insert(
+                rel.to_owned(),
+                AiFile {
+                    path: rel.to_owned(),
+                    kind: "agent-config".to_owned(),
+                    sha256: sha256_text(text.as_bytes()),
+                },
+            );
+        }
+        apply_config(acc, rules, rel, facts);
+    }
     let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
     let lang = match ext {
         "py" | "pyi" | "ipynb" => Some(Language::Python),
@@ -342,6 +362,59 @@ fn file(
         env_names_in_text(acc, rules, rel, &text);
     }
     Ok(())
+}
+
+/// Records what a known AI config file says with the same sections the code scan uses.
+fn apply_config(acc: &mut Acc, rules: &RuleSet, rel: &str, facts: config::Facts) {
+    for m in facts.models {
+        let raw = m.raw.trim();
+        if raw.is_empty() || raw.len() >= 200 {
+            continue;
+        }
+        let key = if let Some(var) = config::env_ref(raw) {
+            (
+                "unknown".to_owned(),
+                format!("env:{var}"),
+                ModelStatus::Dynamic,
+                None,
+                None,
+            )
+        } else if let Some(k) = rules.model(raw) {
+            let status = if k.pinned {
+                ModelStatus::Pinned
+            } else {
+                ModelStatus::Alias
+            };
+            (k.provider, k.id, status, k.version, k.via)
+        } else {
+            // Unknown id under a known `model` key: the format may still name the provider.
+            (
+                m.provider.unwrap_or_else(|| "unknown".to_owned()),
+                m.id,
+                ModelStatus::Alias,
+                None,
+                None,
+            )
+        };
+        insert(&mut acc.models, key, rel);
+    }
+    for (kind, name, raw) in facts.settings {
+        let (value, provider) = if kind == "endpoint" {
+            endpoint(rules, &raw)
+        } else {
+            (raw, None)
+        };
+        insert(
+            &mut acc.settings,
+            (kind.to_owned(), name.to_owned(), value, provider),
+            rel,
+        );
+    }
+    for name in facts.env {
+        let provider = rules.env_provider(&name).unwrap_or("unknown").to_owned();
+        insert(&mut acc.env, (name, provider), rel);
+    }
+    acc.mcp.extend(facts.mcp);
 }
 
 fn notebook_code(text: &str) -> String {
@@ -760,6 +833,21 @@ fn env_in_code(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str) {
     }
 }
 
+/// Sanitized URL and the provider its host reveals. The host keeps its port: it tells Ollama
+/// (11434) from an OTLP collector.
+fn endpoint(rules: &RuleSet, raw: &str) -> (String, Option<String>) {
+    let url = sanitize_url(raw);
+    let host = url
+        .split("://")
+        .nth(1)
+        .unwrap_or(&url)
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let provider = rules.host_provider(host).map(str::to_owned);
+    (url, provider)
+}
+
 fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, lexed: &Lexed, lang: Language) {
     for s in rules
         .settings
@@ -776,17 +864,7 @@ fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, lexed: &Lexed, lang: Lang
                 continue;
             }
             let (value, provider) = if s.kind == "endpoint" {
-                let url = sanitize_url(raw);
-                // `host:port` when present: a port tells Ollama (11434) from an OTLP collector.
-                let host = url
-                    .split("://")
-                    .nth(1)
-                    .unwrap_or(&url)
-                    .split('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
-                let provider = rules.host_provider(&host).map(str::to_owned);
+                let (url, provider) = endpoint(rules, raw);
                 (url, provider)
             } else {
                 (raw.to_owned(), None)
@@ -1188,11 +1266,15 @@ fn strip_trailing_commas(code: &str) -> String {
     out
 }
 
-fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
-    // JSONC: drop the BOM, blank comments with the TypeScript lexer, then trailing commas.
+/// JSONC: drops the BOM, blanks comments with the TypeScript lexer, then trailing commas.
+pub(crate) fn parse_jsonc(text: &str) -> Option<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let code = strip_trailing_commas(&lex(text, Language::Typescript).code);
-    let Ok(doc) = serde_json::from_str::<Value>(&code) else {
+    serde_json::from_str(&code).ok()
+}
+
+fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
+    let Some(doc) = parse_jsonc(text) else {
         eprintln!("warning: skipped MCP servers in {rel}: not valid JSON");
         return;
     };
@@ -1217,37 +1299,50 @@ fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
         });
         let url = str_of("url")
             .or_else(|| str_of("serverUrl"))
-            .or_else(|| str_of("httpUrl"))
-            .map(sanitize_url);
-        let transport = str_of("type")
-            .or_else(|| str_of("transport"))
-            .map(str::to_owned)
-            .or_else(|| {
-                if command.is_some() {
-                    Some("stdio".to_owned())
-                } else {
-                    url.as_ref().map(|_| "http".to_owned())
-                }
-            });
-        let (package, version) = command.as_deref().map(launch_package).unwrap_or_default();
-        let mut env: Vec<String> = s
+            .or_else(|| str_of("httpUrl"));
+        let transport = str_of("type").or_else(|| str_of("transport"));
+        let env = s
             .get("env")
             .and_then(Value::as_object)
             .into_iter()
             .flatten()
             .map(|(k, _)| k.clone())
             .collect();
-        env.sort();
-        acc.mcp.push(Mcp {
-            file: rel.to_owned(),
-            name: name.clone(),
-            transport,
-            command: command.map(|c| redact_args(&c)),
-            url,
-            package,
-            version,
-            env,
-        });
+        acc.mcp
+            .push(mcp_entry(rel, name, command, url, transport, env));
+    }
+}
+
+/// Builds an [`Mcp`] from the parts every config format shares. `command` is the joined
+/// command line, `url` is sanitized here, `env` holds names only.
+pub(crate) fn mcp_entry(
+    rel: &str,
+    name: &str,
+    command: Option<String>,
+    url: Option<&str>,
+    transport: Option<&str>,
+    mut env: Vec<String>,
+) -> Mcp {
+    let url = url.map(sanitize_url);
+    let transport = transport.map(str::to_owned).or_else(|| {
+        if command.is_some() {
+            Some("stdio".to_owned())
+        } else {
+            url.as_ref().map(|_| "http".to_owned())
+        }
+    });
+    let (package, version) = command.as_deref().map(launch_package).unwrap_or_default();
+    env.sort();
+    env.dedup();
+    Mcp {
+        file: rel.to_owned(),
+        name: name.to_owned(),
+        transport,
+        command: command.map(|c| redact_args(&c)),
+        url,
+        package,
+        version,
+        env,
     }
 }
 
@@ -1279,7 +1374,10 @@ fn with_args(lexed: &Lexed, command: &str, from: usize) -> String {
 
 /// Joins a command and its arguments; an argument with spaces is quoted so that
 /// [`redact_args`] can tell where a multi-word value ends.
-fn join_command<'a>(command: &'a str, args: impl IntoIterator<Item = &'a str>) -> String {
+pub(crate) fn join_command<'a>(
+    command: &'a str,
+    args: impl IntoIterator<Item = &'a str>,
+) -> String {
     std::iter::once(command)
         .chain(args)
         .map(|a| {

@@ -1,0 +1,5 @@
+{
+  "dependencies": ["."],
+  "graphs": {"my_agent": "./agent.py:agent"},
+  "env": {"OPENAI_API_KEY": "sk-langgraph-LITERAL-SECRET-2"}
+}

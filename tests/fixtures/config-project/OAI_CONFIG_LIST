@@ -1,0 +1,9 @@
+[
+  {
+    "model": "my-gpt-4-deployment",
+    "api_key": "sk-autogen-LITERAL-SECRET-6",
+    "api_type": "azure",
+    "base_url": "https://ENDPOINT.openai.azure.com/",
+    "api_version": "2024-02-01"
+  }
+]
