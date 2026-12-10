@@ -483,6 +483,13 @@ examples = [
   "@tool(description=\"x\")", "@langchain.tools.tool",
 ]
 
+# Class-based tools (CrewAI, LangChain): the match is the `class` line; the engine reads the class body.
+[[tool]]
+id = "python-tool-class"
+language = "python"
+pattern = '''(?m)^[ \t]*class\s+[A-Za-z_]\w*\s*\([^)]*\b(?:BaseTool|StructuredTool)\b[^)]*\)\s*:'''
+examples = ["class LinkedInTool(BaseTool):", "class Search(langchain.tools.BaseTool):", "    class Inner(StructuredTool, Mixin):", "class Multi(\n    BaseTool,\n):"]
+
 [[tool]]
 id = "semantic-kernel-function"
 language = "python"

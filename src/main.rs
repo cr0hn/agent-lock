@@ -31,11 +31,15 @@ enum Command {
     Generate {
         #[command(flatten)]
         target: Target,
+        #[command(flatten)]
+        tests: Tests,
     },
     /// Scan the project and check it matches ai.lock. Never writes.
     Verify {
         #[command(flatten)]
         target: Target,
+        #[command(flatten)]
+        tests: Tests,
         #[command(flatten)]
         require: Require,
         #[command(flatten)]
@@ -48,6 +52,8 @@ enum Command {
         locks: Vec<PathBuf>,
         #[command(flatten)]
         target: Target,
+        #[command(flatten)]
+        tests: Tests,
         #[command(flatten)]
         format: Format,
     },
@@ -88,6 +94,14 @@ impl Target {
             .clone()
             .unwrap_or_else(|| self.root.join(DEFAULT_LOCK_PATH))
     }
+}
+
+#[derive(Args)]
+struct Tests {
+    /// Also scan test code: `test`, `tests`, `__tests__`, `fixtures`, `e2e` and `spec`
+    /// directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` and `*.spec.*` files.
+    #[arg(long)]
+    include_tests: bool,
 }
 
 #[derive(Args)]
@@ -163,8 +177,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn current(root: &Path, rules: &RuleSet) -> Result<Lock> {
-    scan::scan(root, rules)
+fn current(root: &Path, rules: &RuleSet, tests: &Tests) -> Result<Lock> {
+    scan::scan(root, rules, tests.include_tests)
 }
 
 /// Prints failed policies and returns whether any failed.
@@ -186,8 +200,8 @@ fn report(r: &Report, format: OutputFormat) {
 fn run(command: Command) -> Result<ExitCode> {
     let rules = RuleSet::embedded()?;
     match command {
-        Command::Generate { target } => {
-            let lock = current(&target.root, &rules)?;
+        Command::Generate { target, tests } => {
+            let lock = current(&target.root, &rules, &tests)?;
             let path = target.lock_path();
             let state = if lock.write(&path)? {
                 "wrote"
@@ -207,12 +221,13 @@ fn run(command: Command) -> Result<ExitCode> {
         }
         Command::Verify {
             target,
+            tests,
             require,
             format,
         } => {
             let path = target.lock_path();
             let committed = Lock::read(&path)?;
-            let now = current(&target.root, &rules)?;
+            let now = current(&target.root, &rules, &tests)?;
             if failed(&now, &require) {
                 return Ok(ExitCode::from(2));
             }
@@ -237,6 +252,7 @@ fn run(command: Command) -> Result<ExitCode> {
         Command::Diff {
             locks,
             target,
+            tests,
             format,
         } => {
             let r = if let [old, new] = locks.as_slice() {
@@ -244,7 +260,7 @@ fn run(command: Command) -> Result<ExitCode> {
             } else {
                 diff::compare(
                     &Lock::read(&target.lock_path())?,
-                    &current(&target.root, &rules)?,
+                    &current(&target.root, &rules, &tests)?,
                 )
             };
             report(&r, format.format);

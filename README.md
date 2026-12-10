@@ -65,7 +65,8 @@ agent-lock rules                    # what this build detects
 ```
 
 Common options: `--root DIR` (project to scan, default `.`), `-l FILE` (lockfile, default
-`ai.lock` in the root), `--format text|json` (`verify`, `diff`, `audit`).
+`ai.lock` in the root), `--format text|json` (`verify`, `diff`, `audit`), `--include-tests`
+(`generate`, `verify`, `diff`: also scan test code, which is skipped by default).
 
 Policies for the build, with `--require` on `verify` and `audit` (exit 2 when they fail):
 

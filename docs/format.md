@@ -44,7 +44,8 @@ then `provider` is `unknown` and `id` is `env:X`). Model ids are read only from 
 literals, never from comments.
 
 **guardrail**: `id`, `name`, `identifier` and `version` when the code shows them (e.g. a
-Bedrock guardrail id and version), `files`.
+Bedrock guardrail id and version), `files`. An entry without `version` is dropped, per file,
+when the same id and identifier appear with a `version` in that file.
 
 **setting**: `kind` (`parameter`, `endpoint`, `region`, `api-version`, `header`), `name`,
 `value`, `provider` (deduced from an endpoint host), `files`. Only literals are recorded, and
@@ -58,7 +59,12 @@ string and fragment.
 
 **tool**: `file`, `name`, `rule`, `params` (declaration order; `?` marks optional),
 `sha256` of the declaration. Python: decorator, signature and docstring (body excluded, so
-implementation changes do not churn the lock). TypeScript: description and `z.object` schema.
+implementation changes do not churn the lock). Class-based Python tools (`class X(BaseTool):`):
+the `name` class attribute (else the class name) is the tool name, `params` come from `_run`/
+`run`/`_arun`, and the hash covers the class header, `name`, `description`, `args_schema` and
+the `_run` signature. TypeScript: `name`/`id`/`description`/schema are read only at the top
+level of the first object argument (never from `execute` bodies); a call without `name` or `id`
+takes the variable it is assigned to (`const x = tool({...})`) and is skipped if there is none.
 
 **mcp**: `file`, `name`, `transport`, `command` (stdio; credential-like flag values and
 token-looking arguments replaced by `<redacted>`), `url` (sanitized), `package` and
@@ -93,6 +99,10 @@ file is hashed with normalized line endings; the fingerprint is the SHA-256 of
 
 The root is walked respecting `.gitignore`, `.ignore` and git excludes. Always skipped:
 `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, tool caches, `site-packages`,
-`target`, `.next`, `.nuxt`, `.turbo`, `.cache`. Source files: `.py`, `.pyi`, `.ipynb` (code
+`target`, `.next`, `.nuxt`, `.turbo`, `.cache`. Test code is skipped unless `--include-tests`
+is given to `generate`, `verify` and `diff` (use the same on all three): directories named
+`test`, `tests`, `__tests__`, `testing`, `fixtures`, `__fixtures__`, `e2e` and `spec`, and
+files `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*` and `*.test-d.ts`. The
+check applies to paths below the scanned root; the root itself is never skipped. Source files: `.py`, `.pyi`, `.ipynb` (code
 cells), `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts` (not `.min.js` or
 `.d.ts`), up to 2 MiB each. Lockfiles up to 64 MiB.

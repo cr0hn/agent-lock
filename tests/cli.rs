@@ -582,3 +582,138 @@ fn skipped_files_are_reported_on_stderr() {
         .success()
         .stderr(contains("warning: skipped").and(contains("bad.py")));
 }
+
+fn tools_of(p: &Project) -> Vec<(String, Vec<String>)> {
+    let lock: toml::Value = toml::from_str(&p.lock()).unwrap();
+    lock.get("tool")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            let params = t
+                .get("params")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|v| v.as_str().unwrap().to_owned())
+                .collect();
+            (t["name"].as_str().unwrap().to_owned(), params)
+        })
+        .collect()
+}
+
+#[test]
+fn test_code_is_skipped_unless_included() {
+    let p = empty_project();
+    write_in(&p, "src/app.py", "m = 'claude-sonnet-4-5-20250929'\n");
+    write_in(&p, "tests/test_x.py", "m = 'gpt-4o-2024-08-06'\n");
+    write_in(&p, "src/test_y.py", "m = 'gpt-4o-mini'\n");
+    write_in(&p, "web/a.spec.ts", "const m = 'gpt-4.1-mini';\n");
+    p.generate();
+    let lock = p.lock();
+    assert!(lock.contains("claude-sonnet-4-5"));
+    for id in ["gpt-4o-2024-08-06", "gpt-4o-mini", "gpt-4.1-mini"] {
+        assert!(!lock.contains(id), "{id} read from test code");
+    }
+    p.cmd()
+        .args(["generate", "--include-tests"])
+        .assert()
+        .success();
+    let lock = p.lock();
+    for id in ["gpt-4o-2024-08-06", "gpt-4o-mini", "gpt-4.1-mini"] {
+        assert!(lock.contains(id), "{id} missing with --include-tests");
+    }
+    // verify and diff scan too, and take the same flag.
+    p.cmd()
+        .args(["verify", "--include-tests"])
+        .assert()
+        .success();
+    p.cmd().arg("verify").assert().code(1);
+    p.cmd()
+        .args(["diff", "--include-tests"])
+        .assert()
+        .success()
+        .stdout(contains("no differences"));
+}
+
+#[test]
+fn ts_tool_name_comes_from_the_config_not_the_execute_body() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/tools.ts",
+        "import { tool } from 'ai';\nexport const lookup = tool({\n  description: 'Looks a person up',\n  inputSchema: z.object({ q: z.string() }),\n  execute: async ({ q }) => {\n    const u = { name: 'Jane Doe', id: 'u1' };\n    return u;\n  },\n});\n",
+    );
+    p.generate();
+    assert_eq!(tools_of(&p), [("lookup".to_owned(), vec!["q".to_owned()])]);
+}
+
+#[test]
+fn nameless_ts_tool_takes_its_variable_or_is_skipped() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/tools.ts",
+        "import { tool } from 'ai';\nexport const search = wrap(tool({ description: 'd' }));\nregister(tool({ description: 'anonymous' }));\n",
+    );
+    p.generate();
+    let names: Vec<String> = tools_of(&p).into_iter().map(|t| t.0).collect();
+    assert_eq!(names, ["search"]);
+}
+
+#[test]
+fn python_class_based_tools_are_listed() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/tools.py",
+        "from crewai.tools import BaseTool\n\nclass LinkedInTool(BaseTool):\n    name: str = \"linkedin_search\"\n    description: str = \"Searches LinkedIn\"\n\n    def _run(self, query: str, limit: int = 5) -> str:\n        return query\n\nclass NoName(BaseTool):\n    def _run(self, a: str) -> str:\n        return a\n",
+    );
+    p.generate();
+    assert_eq!(
+        tools_of(&p),
+        [
+            ("NoName".to_owned(), vec!["a".to_owned()]),
+            (
+                "linkedin_search".to_owned(),
+                vec!["query".to_owned(), "limit?".to_owned()]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn versionless_guardrail_duplicate_is_dropped() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/g.py",
+        "a = dict(guardrailIdentifier='gr-1', guardrailVersion='2')\nb = dict(guardrailIdentifier='gr-1')\n",
+    );
+    write_in(&p, "src/h.py", "c = dict(guardrailIdentifier='gr-1')\n");
+    p.generate();
+    let lock: toml::Value = toml::from_str(&p.lock()).unwrap();
+    let rows: Vec<(Option<String>, Vec<String>)> = lock["guardrail"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            let files = g["files"].as_array().unwrap();
+            (
+                g.get("version").and_then(|v| v.as_str()).map(str::to_owned),
+                files
+                    .iter()
+                    .map(|f| f.as_str().unwrap().to_owned())
+                    .collect(),
+            )
+        })
+        .collect();
+    // g.py keeps only the versioned record; h.py has no versioned one, so its record stays.
+    assert_eq!(
+        rows,
+        [
+            (None, vec!["src/h.py".to_owned()]),
+            (Some("2".to_owned()), vec!["src/g.py".to_owned()]),
+        ]
+    );
+}

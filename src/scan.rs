@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Regex, RegexSet, RegexSetBuilder};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
@@ -46,6 +47,80 @@ fn skipped_dir(path: &Path) -> bool {
         || (matches!(name, "target" | ".cache") && path.join("CACHEDIR.TAG").is_file())
 }
 
+/// Directory names that hold tests, fixtures or examples of usage, not the project's agents.
+const TEST_DIRS: &[&str] = &[
+    "test",
+    "tests",
+    "__tests__",
+    "testing",
+    "fixtures",
+    "__fixtures__",
+    "e2e",
+    "spec",
+];
+
+/// Whether `name` (a directory when `dir`, else a file) is test code, skipped by default.
+/// Only descendants of the scanned root are ever checked: the root itself is never excluded.
+fn is_test_entry(name: &str, dir: bool) -> bool {
+    if dir {
+        return TEST_DIRS.contains(&name);
+    }
+    (name.starts_with("test_") && name.ends_with(".py"))
+        || name.ends_with("_test.py")
+        || name == "conftest.py"
+        || name.contains(".test.")
+        || name.contains(".spec.")
+        || name.ends_with(".test-d.ts")
+}
+
+fn compile_set(patterns: &[&str]) -> RegexSet {
+    RegexSetBuilder::new(patterns)
+        .size_limit(512 << 20)
+        .build()
+        .expect("patterns compiled individually before")
+}
+
+/// All import patterns of one ecosystem as a single set, so a file is scanned once for
+/// every package instead of once per package pattern.
+struct ImportSet {
+    set: RegexSet,
+    /// Pattern index -> index in `RuleSet::packages`.
+    owner: Vec<usize>,
+}
+
+impl ImportSet {
+    fn new(rules: &RuleSet, eco: Ecosystem) -> Self {
+        let mut patterns = Vec::new();
+        let mut owner = Vec::new();
+        for (i, r) in rules.packages.iter().enumerate() {
+            if r.ecosystem == eco {
+                for re in &r.imports {
+                    patterns.push(re.as_str());
+                    owner.push(i);
+                }
+            }
+        }
+        Self {
+            set: compile_set(&patterns),
+            owner,
+        }
+    }
+}
+
+struct Prepared {
+    py: ImportSet,
+    ts: ImportSet,
+}
+
+impl Prepared {
+    fn new(rules: &RuleSet) -> Self {
+        Self {
+            py: ImportSet::new(rules, Ecosystem::Pypi),
+            ts: ImportSet::new(rules, Ecosystem::Npm),
+        }
+    }
+}
+
 /// Source files larger than this are skipped (minified bundles, generated code).
 const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
 /// Lockfiles can be large.
@@ -69,8 +144,8 @@ struct Acc {
     files: BTreeMap<String, AiFile>,
 }
 
-/// Scans `root` with `rules`.
-pub fn scan(root: &Path, rules: &RuleSet) -> Result<Lock> {
+/// Scans `root` with `rules`. Test code (see [`is_test_entry`]) is skipped unless `include_tests`.
+pub fn scan(root: &Path, rules: &RuleSet, include_tests: bool) -> Result<Lock> {
     if !root.is_dir() {
         return Err(Error::invalid(
             root.display().to_string(),
@@ -85,7 +160,18 @@ pub fn scan(root: &Path, rules: &RuleSet) -> Result<Lock> {
         .git_global(false)
         .git_exclude(false)
         .parents(false)
-        .filter_entry(|e| !(e.file_type().is_some_and(|t| t.is_dir()) && skipped_dir(e.path())))
+        .filter_entry(move |e| {
+            let dir = e.file_type().is_some_and(|t| t.is_dir());
+            if dir && skipped_dir(e.path()) {
+                return false;
+            }
+            let test = e.depth() > 0
+                && !include_tests
+                && e.file_name()
+                    .to_str()
+                    .is_some_and(|n| is_test_entry(n, dir));
+            !test
+        })
         .build();
     for entry in walker {
         let entry = entry.map_err(|e| Error::invalid(root.display().to_string(), e.to_string()))?;
@@ -96,6 +182,7 @@ pub fn scan(root: &Path, rules: &RuleSet) -> Result<Lock> {
     paths.sort();
 
     let mut acc = Acc::default();
+    let prepared = Prepared::new(rules);
     for path in &paths {
         let Some(rel) = relative(root, path) else {
             eprintln!(
@@ -104,7 +191,7 @@ pub fn scan(root: &Path, rules: &RuleSet) -> Result<Lock> {
             );
             continue;
         };
-        file(&mut acc, rules, root, path, &rel)?;
+        file(&mut acc, rules, &prepared, root, path, &rel)?;
     }
     Ok(assemble(acc, rules))
 }
@@ -139,7 +226,14 @@ fn is_env_file(name: &str) -> Option<bool> {
         .then_some(example)
 }
 
-fn file(acc: &mut Acc, rules: &RuleSet, root: &Path, path: &Path, rel: &str) -> Result<()> {
+fn file(
+    acc: &mut Acc,
+    rules: &RuleSet,
+    prepared: &Prepared,
+    root: &Path,
+    path: &Path,
+    rel: &str,
+) -> Result<()> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if let Some(example) = is_env_file(name) {
         if example && let Some(text) = read_text(path, MAX_SOURCE_BYTES) {
@@ -204,7 +298,7 @@ fn file(acc: &mut Acc, rules: &RuleSet, root: &Path, path: &Path, rel: &str) -> 
             } else {
                 text
             };
-            source(acc, rules, rel, &text, lang);
+            source(acc, rules, prepared, rel, &text, lang);
         }
     } else if (name.starts_with("docker-compose")
         || name.starts_with("compose.")
@@ -260,9 +354,11 @@ fn env_names_in_env_file(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str) 
     }
 }
 
+static ENV_WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[A-Z][A-Z0-9_]{2,}\b").expect("valid regex"));
+
 fn env_names_in_text(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str) {
-    let re = Regex::new(r"\b[A-Z][A-Z0-9_]{2,}\b").expect("valid regex");
-    for m in re.find_iter(text) {
+    for m in ENV_WORD.find_iter(text) {
         if let Some(provider) = rules.env_provider(m.as_str()) {
             insert(
                 &mut acc.env,
@@ -281,21 +377,31 @@ fn eco_of(lang: Language) -> Ecosystem {
     }
 }
 
-fn source(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lang: Language) {
+fn source(
+    acc: &mut Acc,
+    rules: &RuleSet,
+    prepared: &Prepared,
+    rel: &str,
+    text: &str,
+    lang: Language,
+) {
     // Windows line endings would break `$` anchors and change declaration hashes.
     let text = text.replace("\r\n", "\n");
     let lexed = lex(&text, lang);
     let code = &lexed.code;
     let mut ai = false;
-    for r in rules
-        .packages
-        .iter()
-        .filter(|r| r.ecosystem == eco_of(lang))
-    {
-        if r.imports.iter().any(|re| re.is_match(code)) {
-            insert(&mut acc.usage, r.id.clone(), rel);
-            ai = true;
-        }
+    let imports = if eco_of(lang) == Ecosystem::Pypi {
+        &prepared.py
+    } else {
+        &prepared.ts
+    };
+    for p in &imports.set.matches(code) {
+        insert(
+            &mut acc.usage,
+            rules.packages[imports.owner[p]].id.clone(),
+            rel,
+        );
+        ai = true;
     }
     for lit in lexed
         .literals
@@ -364,7 +470,11 @@ fn source(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lang: Language)
         for c in t.pattern.captures_iter(code) {
             let whole = c.get(0).expect("group 0");
             let named = c.name("name").map(|m| m.as_str().to_owned());
-            let tool = if lang == Language::Python {
+            let is_class =
+                lang == Language::Python && code[whole.start()..].trim_start().starts_with("class");
+            let tool = if is_class {
+                python_class_tool(&lexed, whole.start(), whole.end())
+            } else if lang == Language::Python {
                 python_tool(&lexed, whole.start(), whole.end(), named)
             } else {
                 ts_tool(&lexed, whole.start(), whole.end(), named)
@@ -417,12 +527,15 @@ fn source(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lang: Language)
     }
 }
 
-fn env_in_code(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str) {
-    let re = Regex::new(
+static ENV_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
         r#"(?:os\.environ(?:\.get)?\s*[\[(]\s*|os\.getenv\(\s*|getenv\(\s*|process\.env\[\s*|Deno\.env\.get\(\s*|import\.meta\.env\[\s*)["']([A-Za-z_][A-Za-z0-9_]*)["']|(?:process\.env|import\.meta\.env)\.([A-Za-z_][A-Za-z0-9_]*)"#,
     )
-    .expect("valid regex");
-    for c in re.captures_iter(code) {
+    .expect("valid regex")
+});
+
+fn env_in_code(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str) {
+    for c in ENV_CODE.captures_iter(code) {
         let name = c
             .get(1)
             .or_else(|| c.get(2))
@@ -845,13 +958,15 @@ fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
 
 /// Appends the literal items of an `args: [...]` / `args=[...]` list that follows a captured
 /// command within the same call, so `command: "npx", args: ["-y", "pkg@1"]` becomes one command.
+static ARGS_LIST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\bargs["']?\s*[:=]\s*\["#).expect("valid regex"));
+
 fn with_args(lexed: &Lexed, command: &str, from: usize) -> String {
     let window_end = (from + 400).min(lexed.code.len());
     let Some(window) = lexed.code.get(from..window_end) else {
         return command.to_owned();
     };
-    let re = Regex::new(r#"\bargs["']?\s*[:=]\s*\["#).expect("valid regex");
-    let Some(m) = re.find(window) else {
+    let Some(m) = ARGS_LIST.find(window) else {
         return command.to_owned();
     };
     let open = from + m.end() - 1;
@@ -874,11 +989,8 @@ fn with_args(lexed: &Lexed, command: &str, from: usize) -> String {
 fn closing(lexed: &Lexed, open: usize) -> Option<usize> {
     let b = lexed.code.as_bytes();
     let mut depth = 0i32;
-    let mut lits = lexed
-        .literals
-        .iter()
-        .skip_while(|l| l.end <= open)
-        .peekable();
+    let first = lexed.literals.partition_point(|l| l.end <= open);
+    let mut lits = lexed.literals[first..].iter().peekable();
     let mut i = open;
     while i < b.len() {
         if let Some(l) = lits.peek()
@@ -910,8 +1022,8 @@ fn split_top(lexed: &Lexed, from: usize, to: usize) -> Vec<(usize, usize)> {
     let mut start = from;
     let mut i = from;
     while i < to {
-        if let Some(l) = lexed.literals.iter().find(|l| l.start == i) {
-            i = l.end;
+        if let Ok(k) = lexed.literals.binary_search_by_key(&i, |l| l.start) {
+            i = lexed.literals[k].end;
             continue;
         }
         match b[i] {
@@ -956,18 +1068,11 @@ fn after_decorators(lexed: &Lexed, from: usize) -> usize {
     }
 }
 
-fn python_tool(
-    lexed: &Lexed,
-    start: usize,
-    end: usize,
-    named: Option<String>,
-) -> Option<(String, Vec<String>, String)> {
-    let def = Regex::new(r"^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(").expect("valid regex");
-    let def_at = after_decorators(lexed, end);
-    let c = def.captures(&lexed.code[def_at..])?;
-    let open = def_at + c.get(0)?.end() - 1;
-    let close = closing(lexed, open)?;
-    let colon = lexed.code[close..].find(':')? + close;
+static PY_DEF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(").expect("valid regex"));
+
+/// Parameter names of the signature whose parentheses are at `open`..`close`; optional ones end in `?`.
+fn py_params(lexed: &Lexed, open: usize, close: usize) -> Vec<String> {
     let mut params = Vec::new();
     for (i, (a, b)) in split_top(lexed, open + 1, close).into_iter().enumerate() {
         let p = lexed.code[a..b].trim();
@@ -978,6 +1083,7 @@ fn python_tool(
             || name == "/"
             || name == "self"
             || name == "cls"
+            || name == "run_manager"
         {
             continue;
         }
@@ -986,13 +1092,27 @@ fn python_tool(
         {
             continue;
         }
-        let optional = split_default(p);
-        params.push(if optional {
+        params.push(if split_default(p) {
             format!("{name}?")
         } else {
             name.to_owned()
         });
     }
+    params
+}
+
+fn python_tool(
+    lexed: &Lexed,
+    start: usize,
+    end: usize,
+    named: Option<String>,
+) -> Option<(String, Vec<String>, String)> {
+    let def_at = after_decorators(lexed, end);
+    let c = PY_DEF.captures(&lexed.code[def_at..])?;
+    let open = def_at + c.get(0)?.end() - 1;
+    let close = closing(lexed, open)?;
+    let colon = lexed.code[close..].find(':')? + close;
+    let params = py_params(lexed, open, close);
     let doc = lexed
         .literal_at(colon + 1)
         .map(|l: &Literal| l.text.as_str())
@@ -1003,6 +1123,85 @@ fn python_tool(
         params,
         sha256_text(decl.as_bytes()),
     ))
+}
+
+static PY_CLASS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^class\s+([A-Za-z_]\w*)").expect("valid regex"));
+static PY_ATTR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(name|description|args_schema)\s*(?::[^=\n]+)?=\s*").expect("valid regex")
+});
+static PY_RUN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:async\s+)?def\s+(?:_run|run|_arun)\s*\(").expect("valid regex")
+});
+
+/// A class-based tool (`class X(BaseTool):`): `start..end` is the class header. The tool is
+/// named by its `name` class attribute (else the class); params come from `_run`/`run`/`_arun`.
+fn python_class_tool(
+    lexed: &Lexed,
+    start: usize,
+    end: usize,
+) -> Option<(String, Vec<String>, String)> {
+    let code = &lexed.code;
+    let header = &code[start..end];
+    let class_indent = header.len() - header.trim_start().len();
+    let class_name = PY_CLASS.captures(header.trim_start())?[1].to_owned();
+    let mut body_indent = None;
+    let mut attrs: BTreeMap<&str, String> = BTreeMap::new();
+    let mut run_sig = None;
+    let mut pos = end;
+    for line in code[end..].split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let here = pos + indent;
+        pos += line.len();
+        if trimmed.trim().is_empty() {
+            continue;
+        }
+        if indent <= class_indent {
+            break;
+        }
+        if *body_indent.get_or_insert(indent) != indent {
+            continue;
+        }
+        if let Some(m) = PY_ATTR.captures(trimmed) {
+            let key = m.get(1).expect("group 1").as_str();
+            let value = if key == "args_schema" {
+                normalize_ws(trimmed)
+            } else {
+                lexed
+                    .literal_at(here + m.get(0).expect("group 0").end())
+                    .map(|l| l.text.clone())
+                    .unwrap_or_default()
+            };
+            attrs.entry(key).or_insert(value);
+        } else if run_sig.is_none()
+            && let Some(m) = PY_RUN.find(trimmed)
+        {
+            let open = here + m.end() - 1;
+            if let Some(close) = closing(lexed, open) {
+                let colon = code[close..].find(':').map_or(close, |i| i + close);
+                run_sig = Some((open, close, normalize_ws(&code[here..=colon])));
+            }
+        }
+    }
+    let (params, sig) = run_sig.map_or_else(
+        || (Vec::new(), String::new()),
+        |(open, close, sig)| (py_params(lexed, open, close), sig),
+    );
+    let get = |k: &str| attrs.get(k).map_or("", String::as_str);
+    let decl = format!(
+        "{}\n{}\n{}\n{}\n{sig}",
+        normalize_ws(header),
+        get("name"),
+        get("description"),
+        get("args_schema"),
+    );
+    let name = attrs
+        .get("name")
+        .filter(|n| !n.is_empty())
+        .cloned()
+        .unwrap_or(class_name);
+    Some((name, params, sha256_text(decl.as_bytes())))
 }
 
 /// Whether a Python parameter has a default value (`=` outside brackets).
@@ -1019,6 +1218,38 @@ fn split_default(p: &str) -> bool {
     false
 }
 
+static ZOD_OBJECT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^z\s*\.\s*object\s*\(").expect("valid regex"));
+static LET_DECL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=").expect("valid regex")
+});
+
+/// Whether the braces and brackets in `s` all close inside it; parentheses may stay open
+/// (`wrap(tool(...))`), an open `{` or `[` means the call sits inside another expression.
+fn balanced(s: &str) -> bool {
+    let mut depth = 0i32;
+    for c in s.chars() {
+        match c {
+            '[' | '{' => depth += 1,
+            ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    depth == 0
+}
+
+/// Variable a nameless call is assigned to: `const X = (props) => tool({`, on the same statement.
+fn enclosing_const(code: &str, start: usize) -> Option<String> {
+    let stmt = code[..start].rfind([';', '}']).map_or(0, |i| i + 1);
+    let head = &code[stmt..start];
+    let m = LET_DECL.captures_iter(head).last()?;
+    let rest = &head[m.get(0)?.end()..];
+    balanced(rest).then(|| m[1].to_owned())
+}
+
 fn ts_tool(
     lexed: &Lexed,
     start: usize,
@@ -1027,43 +1258,60 @@ fn ts_tool(
 ) -> Option<(String, Vec<String>, String)> {
     let open = lexed.code[start..end].rfind('(').map(|i| i + start)?;
     let close = closing(lexed, open)?;
-    let block = &lexed.code[open..=close];
-    let field = |key: &str| -> Option<&Literal> {
-        let re = Regex::new(&format!(r"\b{key}\s*:\s*")).expect("valid regex");
-        re.find(block)
-            .and_then(|m| lexed.literal_at(open + m.end()))
+    // Keys are read at depth 1 of the first object argument: `execute` bodies are not config.
+    let entries = lexed.code[open..close]
+        .find('{')
+        .map(|i| i + open)
+        .and_then(|brace| Some((brace, closing(lexed, brace)?)))
+        .map(|(brace, bclose)| split_top(lexed, brace + 1, bclose))
+        .unwrap_or_default();
+    // Start of the value of key `key` among the entries, if declared.
+    let field_pos = |key: &str| -> Option<usize> {
+        entries.iter().find_map(|&(a, b)| {
+            let text = &lexed.code[a..b];
+            let rest = text.trim_start().strip_prefix(key)?;
+            let value = rest.trim_start().strip_prefix(':')?;
+            Some(b - value.len())
+        })
     };
+    let field = |key: &str| -> Option<&Literal> { lexed.literal_at(field_pos(key)?) };
     // A declared `name`/`id` is what the model sees; the variable name is the fallback.
     let name = field("name")
         .or_else(|| field("id"))
         .map(|l| l.text.clone())
-        .or(named)?;
+        .or(named)
+        .or_else(|| enclosing_const(&lexed.code, start))?;
     let description = field("description")
         .map(|l| l.text.clone())
         .unwrap_or_default();
-    let schema_re = Regex::new(r"\b(?:inputSchema|parameters|schema)\s*:\s*z\s*\.\s*object\s*\(")
-        .expect("valid regex");
     let mut params = Vec::new();
     let mut schema_text = String::new();
-    if let Some(m) = schema_re.find(block) {
-        let zopen = open + m.end() - 1;
-        if let Some(zclose) = closing(lexed, zopen) {
-            schema_text = normalize_ws(&lexed.code[zopen..=zclose]);
-            if let Some(brace) = lexed.code[zopen..zclose].find('{').map(|i| i + zopen)
-                && let Some(bclose) = closing(lexed, brace)
-            {
-                for (a, b) in split_top(lexed, brace + 1, bclose) {
-                    let entry = &lexed.code[a..b];
-                    let Some((key, expr)) = entry.split_once(':') else {
-                        continue;
-                    };
-                    let key_lit = lexed.literal_at(a).filter(|l| l.end <= b);
-                    let key = key_lit.map_or_else(|| key.trim().to_owned(), |l| l.text.clone());
-                    let optional = [".optional()", ".nullish()", ".default("]
-                        .iter()
-                        .any(|o| expr.contains(o));
-                    params.push(if optional { format!("{key}?") } else { key });
-                }
+    let zopen = ["inputSchema", "parameters", "schema"]
+        .iter()
+        .filter_map(|k| field_pos(k))
+        .find_map(|p| {
+            let at = lexed.code[p..].trim_start();
+            let m = ZOD_OBJECT.find(at)?;
+            Some(lexed.code.len() - at.len() + m.end() - 1)
+        });
+    if let Some(zopen) = zopen
+        && let Some(zclose) = closing(lexed, zopen)
+    {
+        schema_text = normalize_ws(&lexed.code[zopen..=zclose]);
+        if let Some(brace) = lexed.code[zopen..zclose].find('{').map(|i| i + zopen)
+            && let Some(bclose) = closing(lexed, brace)
+        {
+            for (a, b) in split_top(lexed, brace + 1, bclose) {
+                let entry = &lexed.code[a..b];
+                let Some((key, expr)) = entry.split_once(':') else {
+                    continue;
+                };
+                let key_lit = lexed.literal_at(a).filter(|l| l.end <= b);
+                let key = key_lit.map_or_else(|| key.trim().to_owned(), |l| l.text.clone());
+                let optional = [".optional()", ".nullish()", ".default("]
+                    .iter()
+                    .any(|o| expr.contains(o));
+                params.push(if optional { format!("{key}?") } else { key });
             }
         }
     }
@@ -1071,7 +1319,27 @@ fn ts_tool(
     Some((name, params, sha256_text(decl.as_bytes())))
 }
 
-fn assemble(acc: Acc, rules: &RuleSet) -> Lock {
+type GuardrailKey = (String, String, Option<String>, Option<String>);
+
+/// Where a guardrail is recorded with a `version`, the same id and identifier in the same file
+/// without one is the same usage seen by a looser pattern: the version-less record goes.
+fn drop_versionless(map: &mut BTreeMap<GuardrailKey, Files>) {
+    let versioned: Vec<(GuardrailKey, Files)> = map
+        .iter()
+        .filter(|(k, _)| k.3.is_some())
+        .map(|(k, f)| (k.clone(), f.clone()))
+        .collect();
+    for (key, files) in map.iter_mut().filter(|(k, _)| k.3.is_none()) {
+        for (v, vf) in &versioned {
+            if v.0 == key.0 && v.2 == key.2 {
+                files.retain(|f| !vf.contains(f));
+            }
+        }
+    }
+    map.retain(|_, f| !f.is_empty());
+}
+
+fn assemble(mut acc: Acc, rules: &RuleSet) -> Lock {
     let mut lock = Lock {
         version: LOCK_VERSION,
         rules: rules.digest.clone(),
@@ -1140,6 +1408,7 @@ fn assemble(acc: Acc, rules: &RuleSet) -> Lock {
             files: files(f),
         })
         .collect();
+    drop_versionless(&mut acc.guardrails);
     lock.guardrails = acc
         .guardrails
         .into_iter()
@@ -1338,7 +1607,7 @@ mod tests {
         fs::create_dir(&root).unwrap();
         fs::write(root.join("a.py"), "import anthropic\n").unwrap();
         let rules = RuleSet::embedded().unwrap();
-        let lock = scan(&root, &rules).unwrap();
+        let lock = scan(&root, &rules, false).unwrap();
         assert!(
             lock.components
                 .iter()
@@ -1401,7 +1670,14 @@ mod tests {
         let rules = RuleSet::embedded().unwrap();
         let tools = |src: &str| {
             let mut acc = Acc::default();
-            source(&mut acc, &rules, "a.py", src, Language::Python);
+            source(
+                &mut acc,
+                &rules,
+                &Prepared::new(&rules),
+                "a.py",
+                src,
+                Language::Python,
+            );
             acc.tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -1412,5 +1688,139 @@ mod tests {
             tools("@agent.tool\nclass K:\n    pass\n\ndef later(a):\n    pass\n").len(),
             0
         );
+    }
+
+    fn tools_of(src: &str, rel: &str, lang: Language) -> Vec<Tool> {
+        let rules = RuleSet::embedded().unwrap();
+        let mut acc = Acc::default();
+        source(&mut acc, &rules, &Prepared::new(&rules), rel, src, lang);
+        acc.tools
+    }
+
+    #[test]
+    fn test_code_matcher() {
+        for d in [
+            "test",
+            "tests",
+            "__tests__",
+            "testing",
+            "fixtures",
+            "__fixtures__",
+            "e2e",
+            "spec",
+        ] {
+            assert!(is_test_entry(d, true), "{d}");
+            assert!(!is_test_entry(d, false) || d == "spec", "{d}");
+        }
+        for f in [
+            "test_a.py",
+            "a_test.py",
+            "conftest.py",
+            "a.test.ts",
+            "a.spec.tsx",
+            "a.test-d.ts",
+        ] {
+            assert!(is_test_entry(f, false), "{f}");
+        }
+        for n in ["src", "latest.py", "testing.py", "contest.py", "protest.ts"] {
+            assert!(!is_test_entry(n, n == "src"), "{n}");
+        }
+    }
+
+    #[test]
+    fn walk_skips_tests_below_the_root_only() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("tests");
+        fs::create_dir_all(root.join("tests")).unwrap();
+        for rel in ["a.py", "tests/b.py", "test_c.py"] {
+            fs::write(root.join(rel), "import anthropic\n").unwrap();
+        }
+        let rules = RuleSet::embedded().unwrap();
+        let used = |include| {
+            let lock = scan(&root, &rules, include).unwrap();
+            lock.components[0].used_in.clone()
+        };
+        assert_eq!(used(false), ["a.py"]);
+        assert_eq!(used(true), ["a.py", "test_c.py", "tests/b.py"]);
+    }
+
+    #[test]
+    fn ts_tool_reads_keys_at_depth_one_only() {
+        let src = "export const t = tool({\n  description: 'Looks it up',\n  inputSchema: z.object({ q: z.string() }),\n  execute: async ({ q }) => {\n    const u = { name: 'Jane Doe', id: 'x1', description: 'nope' };\n    return u;\n  },\n});\n";
+        let tools = tools_of(src, "a.ts", Language::Typescript);
+        assert_eq!(tools.len(), 1);
+        // No `name`/`id` at depth 1: the variable names it, never the body of `execute`.
+        assert_eq!(tools[0].name, "t");
+        let declared = src.replace("  description:", "  name: 'real',\n  description:");
+        assert_eq!(
+            tools_of(&declared, "a.ts", Language::Typescript)[0].name,
+            "real"
+        );
+    }
+
+    #[test]
+    fn nameless_ts_tool_takes_the_enclosing_const() {
+        let named = |src: &str| {
+            tools_of(src, "a.ts", Language::Typescript)
+                .into_iter()
+                .map(|t| t.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            named("export const search = wrap(tool({ description: 'd' }));"),
+            ["search"]
+        );
+        assert_eq!(
+            named("const make = ({ s }: P) => tool({ description: 'd' });"),
+            ["make"]
+        );
+        // Another statement, or a surrounding array/object, does not name the tool.
+        assert_eq!(
+            named("const a = 1;\nregister(tool({ description: 'd' }));"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            named("const agent = new Agent({ tools: [tool({ description: 'd' })] });"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn python_class_tools_use_name_attribute_and_run_signature() {
+        let src = "class LinkedInTool(BaseTool):\n    name: str = \"linkedin_search\"\n    description: str = \"Searches\"\n    args_schema: Type[BaseModel] = Args\n\n    def _run(self, query: str, limit: int = 5, run_manager=None) -> str:\n        name = 'other'\n        return query\n\nclass Helper:\n    def run(self, x): pass\n";
+        let tools = tools_of(src, "a.py", Language::Python);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "linkedin_search");
+        assert_eq!(tools[0].params, ["query", "limit?"]);
+        let renamed = src.replace("Searches", "Searches more");
+        let other = tools_of(&renamed, "a.py", Language::Python);
+        assert_ne!(tools[0].sha256, other[0].sha256);
+        // Without a `name` attribute the class names the tool.
+        let bare = "class Plain(BaseTool):\n    def _run(self, a): ...\n";
+        assert_eq!(tools_of(bare, "a.py", Language::Python)[0].name, "Plain");
+    }
+
+    #[test]
+    fn versionless_guardrail_is_dropped_next_to_a_versioned_one() {
+        let key = |id: &str, ident: &str, v: Option<&str>| {
+            (
+                id.to_owned(),
+                "n".to_owned(),
+                Some(ident.to_owned()),
+                v.map(str::to_owned),
+            )
+        };
+        let files = |f: &[&str]| f.iter().map(|s| (*s).to_owned()).collect::<Files>();
+        let mut map = BTreeMap::new();
+        map.insert(key("bedrock", "g1", None), files(&["a.py", "b.py"]));
+        map.insert(key("bedrock", "g1", Some("2")), files(&["a.py"]));
+        map.insert(key("bedrock", "g2", None), files(&["a.py"]));
+        map.insert(key("other", "g1", None), files(&["a.py"]));
+        drop_versionless(&mut map);
+        assert_eq!(map[&key("bedrock", "g1", None)], files(&["b.py"]));
+        assert!(map.contains_key(&key("bedrock", "g2", None)));
+        assert!(map.contains_key(&key("other", "g1", None)));
+        map.remove(&key("bedrock", "g1", Some("2")));
+        assert_eq!(map.len(), 3);
     }
 }
