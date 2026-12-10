@@ -354,6 +354,15 @@ checks. To add one, see [docs/rules.md](docs/rules.md).
 - **mcp-pin and skill lockfiles**: each pins one piece. agent-lock puts them in
   one deterministic file with a build check.
 
+## Roadmap
+
+Planned, in order: read well-known AI configuration files (LiteLLM, CrewAI, promptfoo,
+Continue, Aider, AutoGen and others); install without Rust through `uvx`/`pipx` and `npx`;
+**enforce the lock at runtime** with a small library the application calls before using a
+model, guardrail or MCP server, so `ai.lock` is not only checked in the build but respected in
+production; update one item at a time; monorepos and more languages. Details in
+[`ROADMAP.md`](ROADMAP.md).
+
 ## If you are an LLM, start here
 
 Read [`llms.txt`](llms.txt): commands, exit codes, the lock format and how to add
