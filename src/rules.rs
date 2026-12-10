@@ -164,6 +164,8 @@ struct RawTool {
     language: Language,
     pattern: String,
     examples: Vec<String>,
+    #[serde(default)]
+    counter_examples: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -620,7 +622,7 @@ pub fn self_check(files: &[(&str, &str)]) -> Vec<String> {
         }
         for t in &raw.tool {
             let r = re(file, &t.id, &t.pattern).expect("compiled above");
-            pattern_examples(&t.id, vec![&r], &t.examples, &[]);
+            pattern_examples(&t.id, vec![&r], &t.examples, &t.counter_examples);
         }
         for g in &raw.guardrail {
             let rs: Vec<Regex> = g
@@ -649,6 +651,14 @@ pub fn self_check(files: &[(&str, &str)]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_counter_example_that_matches_is_reported() {
+        let toml = "[[tool]]\nid = \"t\"\nlanguage = \"typescript\"\npattern = '''\\btool\\s*\\('''\nexamples = ['tool(']\ncounter_examples = ['tool(x)']\n";
+        let errors = self_check(&[("t.toml", toml)]);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("not match"), "{errors:?}");
+    }
 
     #[test]
     fn embedded_rules_compile_and_pass_their_examples() {

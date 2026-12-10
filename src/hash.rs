@@ -47,16 +47,22 @@ pub fn is_sha256_hex(s: &str) -> bool {
 }
 
 /// Names skipped while fingerprinting a skill directory.
-fn is_skipped(name: &str) -> bool {
-    name.starts_with('.') || name == "__pycache__" || name == "node_modules"
+fn is_skipped(dir: &Path, name: &str, is_dir: bool) -> bool {
+    let has = |marker: &str| dir.join(name).join(marker).exists();
+    name.starts_with('.')
+        || matches!(name, "site-packages" | "__pycache__" | "node_modules")
+        || (!is_dir && name == "ai.lock")
+        || (is_dir && name == "venv" && has("pyvenv.cfg"))
+        || (is_dir && name == "target" && has("CACHEDIR.TAG"))
 }
 
 /// Fingerprint of a skill file or directory.
 ///
 /// Rules (part of the lock format, see `docs/format.md`):
 /// - a file is hashed on its own and listed under its own name;
-/// - a directory is walked recursively; entries whose name starts with `.`,
-///   `__pycache__` and `node_modules` are skipped;
+/// - a directory is walked recursively; entries whose name starts with `.` (so `.venv`,
+///   `.cache`), `site-packages`, `__pycache__`, `node_modules`, files named `ai.lock`,
+///   `venv` containing `pyvenv.cfg` and `target` containing `CACHEDIR.TAG` are skipped;
 /// - symbolic links are never followed: the entry is recorded as
 ///   `symlink:<sha256 of the link target text>`;
 /// - keys are `/`-separated paths relative to the skill path, sorted bytewise;
@@ -102,11 +108,11 @@ fn walk(dir: &Path, prefix: &str, out: &mut BTreeMap<String, String>) -> Result<
         let name = name
             .to_str()
             .ok_or_else(|| Error::invalid(path.display().to_string(), "non UTF-8 file name"))?;
-        if is_skipped(name) {
+        let meta = fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
+        if is_skipped(dir, name, meta.is_dir()) {
             continue;
         }
         let rel = format!("{prefix}{name}");
-        let meta = fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
         let kind = meta.file_type();
         if kind.is_dir() {
             walk(&path, &format!("{rel}/"), out)?;
@@ -154,6 +160,27 @@ mod tests {
         assert_eq!(fingerprint(dir.path()).unwrap().0, digest);
 
         fs::write(dir.path().join("sub/a.txt"), "b").unwrap();
+        assert_ne!(fingerprint(dir.path()).unwrap().0, digest);
+    }
+
+    #[test]
+    fn fingerprint_ignores_venv_lock_and_caches() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("SKILL.md"), "hi").unwrap();
+        let (digest, _) = fingerprint(dir.path()).unwrap();
+        fs::write(dir.path().join("ai.lock"), "x").unwrap();
+        fs::create_dir_all(dir.path().join("venv/lib")).unwrap();
+        fs::write(dir.path().join("venv/pyvenv.cfg"), "x").unwrap();
+        fs::write(dir.path().join("venv/lib/m.py"), "x").unwrap();
+        fs::create_dir_all(dir.path().join("target")).unwrap();
+        fs::write(dir.path().join("target/CACHEDIR.TAG"), "x").unwrap();
+        fs::write(dir.path().join("target/o"), "x").unwrap();
+        fs::create_dir_all(dir.path().join("a/site-packages")).unwrap();
+        fs::write(dir.path().join("a/site-packages/m.py"), "x").unwrap();
+        assert_eq!(fingerprint(dir.path()).unwrap().0, digest);
+        // Without the marker, `target` is a normal directory.
+        fs::create_dir(dir.path().join("plain")).unwrap();
+        fs::write(dir.path().join("plain/f"), "x").unwrap();
         assert_ne!(fingerprint(dir.path()).unwrap().0, digest);
     }
 

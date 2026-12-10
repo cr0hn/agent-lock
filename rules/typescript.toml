@@ -777,12 +777,14 @@ id = "ai-sdk-tool"
 language = "typescript"
 pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*(?:(?:async\s*)?\([^()]*\)\s*(?::\s*[^=;(){}]{1,80})?=>\s*)?)?\btool\s*\('''
 examples = ['crear_ticket: tool({', 'const search = tool({', "tool({ name: 'get_weather' })", 'export const createDocument = (props) =>\n  tool({', 'const x = ({ session }: Props) => tool({', 'const y = async (p: P): Tool => tool({']
+counter_examples = ['const toolbar = createToolbar(', 'mytool(', 'tooltip (']
 
 [[tool]]
 id = "ts-anthropic-beta-tool"
 language = "typescript"
 pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\b(?:betaTool|betaZodTool)\s*\('''
 examples = ['const lookupOrder = betaTool({', 'const getWeather = betaZodTool({', 'tools: [betaZodTool({']
+counter_examples = ['betaTools(', 'const x = mybetaTool(']
 
 [[tool]]
 id = "ts-mcp-server-tool"
@@ -790,6 +792,8 @@ language = "typescript"
 # The name is the first string argument; the match ends after that literal, `ts_tool` takes the last `(` as the call.
 pattern = '''\.\s*(?:registerTool|tool)\s*\(\s*["'](?P<name>[\w.:-]+)["']'''
 examples = ["server.registerTool('add', { title: 'Add' }, async () => 1)", 'server.tool("multiply", "Multiply two numbers", { a: z.number() }, async () => 1)']
+# `console.tool("x")` still matches: a string-first `.tool(` call is indistinguishable from MCP without type information.
+counter_examples = ['server.tool()', 'server.tool(name, schema)', 'server.tools("x")']
 
 [[tool]]
 id = "ts-create-tool"
