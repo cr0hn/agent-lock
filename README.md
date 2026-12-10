@@ -3,6 +3,31 @@
 `ai.lock` for your AI code: a lockfile of everything AI and agents in a Python or
 TypeScript project, checked in the build like `uv.lock` or `package-lock.json`.
 
+## Why this exists
+
+Every ecosystem has a lockfile. `uv.lock`, `poetry.lock`, `package-lock.json` or
+`Cargo.lock` record the exact version of each dependency, and the build fails when the
+project no longer matches it. Nothing changes without someone regenerating the lock on
+purpose.
+
+The AI side of a project has no lockfile, and it is the part that changes most silently. Its
+behaviour depends on more than package versions: which models it calls and whether they are
+fixed snapshots or aliases the provider can repoint, which guardrails are on and at which
+version, the temperature and token limits, which tools the agent can call and with which
+parameters, which MCP servers it launches, and the prompts and instruction files it reads.
+Any of these can change in a commit that looks unrelated, and nothing stops the build.
+
+`ai.lock` is that missing lockfile. It versions the AI and agent configuration of the
+project the same way a package lockfile versions its dependencies, whatever the language:
+
+- `agent-lock generate` writes it; you commit it.
+- `agent-lock verify` runs in every build. If the code or the dependencies no longer match
+  `ai.lock`, it fails and prints what changed.
+- To accept a change, run `agent-lock generate` again and commit the new `ai.lock` with it.
+  The change is then explicit and versioned in git, like a dependency upgrade.
+
+## What it records
+
 `agent-lock` reads your repository (it never runs it) and records:
 
 - **Frameworks and provider SDKs** with the exact versions your lockfiles resolve
@@ -58,7 +83,7 @@ Windows: `cargo install` works the same. To build a Windows executable from macO
 agent-lock generate                 # scan the project, write ai.lock, commit it
 agent-lock verify                   # in the build: 0 = matches, 1 = changed, 2 = error
 agent-lock diff                     # ai.lock vs the project
-agent-lock diff old.lock new.lock   # two lockfiles, e.g. base branch vs pull request
+agent-lock diff old.lock new.lock   # two versions of the lock
 agent-lock audit                    # what is pinned, what is an alias, what is not captured
 agent-lock export -o bom.json       # CycloneDX 1.6 BOM
 agent-lock rules                    # what this build detects
@@ -81,11 +106,19 @@ Policies for the build, with `--require` on `verify` and `audit` (exit 2 when th
 ## The workflow
 
 1. `agent-lock generate` and commit `ai.lock`.
-2. Add `agent-lock verify` to your build or pre-commit hook.
-3. When you change the AI side on purpose (a model, a prompt, a tool, a dependency),
-   `verify` fails and prints the change. Review it, run `agent-lock generate`, commit the new
-   `ai.lock` with the change. Reviewers see the `ai.lock` diff in the pull request, and
-   `agent-lock diff base.lock head.lock` explains it item by item.
+2. Add `agent-lock verify` to your build, CI or pre-commit hook, like `uv lock --check` or
+   `npm ci`. Recommended: `agent-lock verify --require resolved-versions`, so every framework
+   and SDK must have an exact version in a lockfile.
+3. When the AI side changes on purpose (a model, a prompt, a tool, a dependency), `verify`
+   fails and prints the change. Run `agent-lock generate` and commit the new `ai.lock` with
+   the change. `agent-lock diff old.lock new.lock` explains the difference between any two
+   versions of the lock.
+4. Pin the `agent-lock` version in the build and upgrade it on purpose: a release with new
+   detection rules makes `verify` report "Detection rules changed" until you regenerate.
+
+Versions come from the project's own lockfiles. Without one, `ai.lock` records only the
+declared range, and an upgrade inside that range is not seen: use `--require
+resolved-versions` to fail in that case.
 
 ## What it proves, and what it does not
 

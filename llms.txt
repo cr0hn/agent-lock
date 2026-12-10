@@ -12,10 +12,14 @@
 - `agent-lock rules`: frameworks, SDKs, model families and guardrails this build detects.
 - Policies: `pinned-models`, `pinned-mcp`, `resolved-versions`, `guardrails`.
 
+## Purpose
+
+`ai.lock` is a lockfile for the AI and agent side of a project, like `uv.lock` or `package-lock.json` are for dependencies: it versions frameworks, SDKs, models, guardrails, settings, tools, MCP servers and prompts, and the build fails when the code no longer matches it. Changes are accepted by regenerating and committing the lock.
+
 ## Typical use
 
 1. `agent-lock generate`, commit `ai.lock`.
-2. Build/CI step: `agent-lock verify`.
+2. Build/CI step: `agent-lock verify --require resolved-versions` (pin the agent-lock version; new rules make verify fail until you regenerate).
 3. On an intended change: read the diff, `agent-lock generate`, commit `ai.lock` with the change.
 
 ## Facts to rely on
