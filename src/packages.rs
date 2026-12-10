@@ -58,8 +58,8 @@ fn pypi(name: &str, declared: Option<String>, resolved: Option<String>) -> Packa
     PackageRef {
         ecosystem: Ecosystem::Pypi,
         name: name.to_owned(),
-        declared,
-        resolved,
+        declared: declared.map(|v| strip_url_secrets(&v)),
+        resolved: resolved.map(|v| strip_url_secrets(&v)),
     }
 }
 
@@ -67,8 +67,8 @@ fn npm(name: &str, declared: Option<String>, resolved: Option<String>) -> Packag
     PackageRef {
         ecosystem: Ecosystem::Npm,
         name: name.to_owned(),
-        declared,
-        resolved,
+        declared: declared.map(|v| strip_url_secrets(&v)),
+        resolved: resolved.map(|v| strip_url_secrets(&v)),
     }
 }
 
@@ -101,10 +101,12 @@ fn strip_url_secrets(spec: &str) -> String {
             let Some((scheme, rest)) = word.split_once("://") else {
                 return word.to_owned();
             };
-            let rest = rest.split(['?', '#']).next().unwrap_or_default();
+            // Userinfo first: a password may contain `#` or `?`.
             let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
             let host = authority.rsplit('@').next().unwrap_or(authority);
-            format!("{scheme}://{host}{path}")
+            let tail = format!("{host}{path}");
+            let clean = tail.split(['?', '#']).next().unwrap_or_default();
+            format!("{scheme}://{clean}")
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -499,6 +501,60 @@ httpx==0.27.0 ; python_version > '3' # why\nrequests>=2\n";
         assert_eq!(
             one("bun.lock", bun, "@google/genai").resolved.as_deref(),
             Some("3.9.0")
+        );
+    }
+
+    #[test]
+    fn password_with_hash_or_question_mark_is_stripped() {
+        let r = one(
+            "requirements.txt",
+            "openai @ https://user:pa#ss@host.io/a.whl\n",
+            "openai",
+        );
+        assert_eq!(r.declared.as_deref(), Some("@https://host.io/a.whl"));
+        assert_eq!(
+            strip_url_secrets("https://u:p?q@host.io/a"),
+            "https://host.io/a"
+        );
+    }
+
+    #[test]
+    fn lockfile_versions_are_stripped() {
+        let bun =
+            r#"{"packages": {"openai": ["openai@git+https://ghp_TOKEN123@github.com/o/r", {}]}}"#;
+        assert_eq!(
+            one("bun.lock", bun, "openai").resolved.as_deref(),
+            Some("git+https://github.com/o/r")
+        );
+        let v1 = r#"{"dependencies": {"openai": {"version": "git+https://tok:sekret@github.com/o/openai.git#abc"}}}"#;
+        assert_eq!(
+            one("package-lock.json", v1, "openai").resolved.as_deref(),
+            Some("git+https://github.com/o/openai.git")
+        );
+        let v3 = r#"{"packages": {"node_modules/openai": {"version": "https://u:pw@host/x.tgz"}}}"#;
+        assert_eq!(
+            one("package-lock.json", v3, "openai").resolved.as_deref(),
+            Some("https://host/x.tgz")
+        );
+        let pnpm = "packages:\n  openai@https://u:pw@host/x.tgz:\n    resolution: {}\n";
+        assert_eq!(
+            one("pnpm-lock.yaml", pnpm, "openai").resolved.as_deref(),
+            Some("https://host/x.tgz")
+        );
+        let yarn = "\"openai@https://u:pw@host/x.tgz\":\n  version \"https://u:pw@host/x.tgz\"\n";
+        assert_eq!(
+            one("yarn.lock", yarn, "openai").resolved.as_deref(),
+            Some("https://host/x.tgz")
+        );
+        let uv = "[[package]]\nname = \"openai\"\nversion = \"https://u:pw@host/x.whl\"\n";
+        assert_eq!(
+            one("uv.lock", uv, "openai").resolved.as_deref(),
+            Some("https://host/x.whl")
+        );
+        let pip = r#"{"default": {"openai": {"version": "==https://u:pw@host/x.whl"}}}"#;
+        assert_eq!(
+            one("Pipfile.lock", pip, "openai").resolved.as_deref(),
+            Some("https://host/x.whl")
         );
     }
 }

@@ -101,3 +101,53 @@ fn export_has_unique_bom_refs() {
     assert_eq!(sorted.len(), refs.len(), "{refs:?}");
     assert_eq!(refs.len(), 3, "{refs:?}");
 }
+
+#[test]
+fn lockfile_versions_never_leak_credentials() {
+    let cases: [(&str, &str); 7] = [
+        (
+            "bun.lock",
+            r#"{"packages": {"openai": ["openai@git+https://ghp_TOKEN123@github.com/o/r", {}]}}"#,
+        ),
+        (
+            "package-lock.json",
+            r#"{"lockfileVersion": 1, "dependencies": {"openai": {"version": "git+https://tok:sekret@github.com/o/openai.git#abc"}}}"#,
+        ),
+        (
+            "package-lock.json",
+            r#"{"packages": {"node_modules/openai": {"version": "git+https://tok:sekret@github.com/o/openai.git#abc"}}}"#,
+        ),
+        (
+            "pnpm-lock.yaml",
+            "packages:\n  openai@https://u:pw@host/x.tgz:\n    resolution: {}\n",
+        ),
+        (
+            "yarn.lock",
+            "\"openai@https://u:pw@host/x.tgz\":\n  version \"https://u:pw@host/x.tgz\"\n",
+        ),
+        (
+            "uv.lock",
+            "[[package]]\nname = \"openai\"\nversion = \"https://u:pw@host/x.whl\"\n",
+        ),
+        (
+            "requirements.txt",
+            "openai @ https://user:pa#ss@host.io/a.whl\n",
+        ),
+    ];
+    for (file, body) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(file), body).unwrap();
+        fs::write(dir.path().join("app.py"), "import openai\n").unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            r#"{"dependencies": {"openai": "^1.0.0"}}"#,
+        )
+        .unwrap();
+        run(&dir, &["generate"]).success();
+        let lock = fs::read_to_string(dir.path().join("ai.lock")).unwrap();
+        for bad in ["TOKEN", "sekret", "pw@", "pa#ss"] {
+            assert!(!lock.contains(bad), "{file} leaked {bad}:\n{lock}");
+        }
+        assert!(lock.contains("openai"), "{file}: package missing:\n{lock}");
+    }
+}
