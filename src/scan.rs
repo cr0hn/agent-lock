@@ -1559,18 +1559,30 @@ fn python_call_tool(
         }
     }
     let func = func.or(positional.flatten());
-    let name = arg_name(lexed, open, close, false).or_else(|| func.clone())?;
-    let params = func
-        .and_then(|f| {
-            let re = Regex::new(&format!(
-                r"(?m)^[ \t]*(?:async\s+)?def\s+{}\s*\(",
-                regex::escape(&f)
-            ))
-            .ok()?;
-            let o = re.find(code)?.end() - 1;
-            Some(py_params(lexed, o, closing(lexed, o)?))
-        })
-        .unwrap_or_default();
+    // A `name=` that is not a string literal is dynamic: skip, as for TS tools.
+    let has_name_kwarg = split_top(lexed, open + 1, close)
+        .iter()
+        .any(|&(a, b)| matches!(kwarg(&code[a..b]), Some(("name", _))));
+    let literal_name = arg_name(lexed, open, close, false);
+    if has_name_kwarg && literal_name.is_none() {
+        return None;
+    }
+    let name = literal_name.or_else(|| func.clone())?;
+    let params = func.and_then(|f| {
+        // A registered function must be module-level: parameters and inner defs are dynamic.
+        let indent = if registration { "" } else { r"[ \t]*" };
+        let re = Regex::new(&format!(
+            r"(?m)^{indent}(?:async\s+)?def\s+{}\s*\(",
+            regex::escape(&f)
+        ))
+        .ok()?;
+        let o = re.find(code)?.end() - 1;
+        Some(py_params(lexed, o, closing(lexed, o)?))
+    });
+    if registration && params.is_none() {
+        return None;
+    }
+    let params = params.unwrap_or_default();
     Some((
         name,
         params,
@@ -1607,7 +1619,12 @@ fn python_class_tool(
     {
         return None;
     }
-    let mut schema_class = None;
+    // `class T(BaseTool[Args, Res])`: the first type argument is the args schema class.
+    let mut schema_class = header
+        .split_once("BaseTool[")
+        .and_then(|(_, r)| r.split([',', ']']).next())
+        .map(|t| t.trim().rsplit('.').next().unwrap_or("").to_owned())
+        .filter(|t| !t.is_empty());
     let mut body_indent = None;
     let mut attrs: BTreeMap<&str, String> = BTreeMap::new();
     let mut run_sig = None;
@@ -2844,6 +2861,37 @@ mod tests {
             )
         );
         assert_eq!(got[1], ("bash".to_owned(), vec!["command".to_owned()]));
+    }
+
+    #[test]
+    fn dynamic_python_names_and_non_module_functions_are_skipped() {
+        let dynamic = "def f():\n    pass\n\nStructuredTool.from_function(func=f, name=CALL, description=\"d\")\n";
+        assert_eq!(names_of(dynamic).len(), 0);
+        let nested = "def top(a):\n    pass\n\ndef wrap(server, invoke):\n    def inner(x):\n        pass\n    server.tool(name=\"a\")(invoke)\n    server.tool(name=\"b\")(inner)\n    server.tool(name=\"c\")(top)\n";
+        assert_eq!(names_of(nested), ["c"]);
+    }
+
+    #[test]
+    fn generic_base_class_uses_the_first_type_argument_as_schema() {
+        let src = "class Args(BaseModel):\n    q: str\n    n: int = 1\n\nclass T(BaseTool[Args, Res]):\n    name = \"t\"\n";
+        assert_eq!(
+            py_tools(src),
+            [("t".to_owned(), vec!["q".to_owned(), "n?".to_owned()])]
+        );
+        let missing = "class T(BaseTool[Other, Res]):\n    name = \"t\"\n";
+        assert_eq!(py_tools(missing), [("t".to_owned(), Vec::<String>::new())]);
+    }
+
+    #[test]
+    fn adk_function_tool_params_come_from_a_def_in_the_file() {
+        let src =
+            "def lookup(city, units=1):\n    pass\n\nFunctionTool(lookup)\nFunctionTool(other)\n";
+        let got = py_tools(src);
+        assert!(got.contains(&(
+            "lookup".to_owned(),
+            vec!["city".to_owned(), "units?".to_owned()]
+        )));
+        assert!(got.contains(&("other".to_owned(), vec![])));
     }
 
     #[test]

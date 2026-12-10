@@ -1033,3 +1033,40 @@ fn model_with_and_without_via_is_one_entry_and_tables_are_not_models() {
     assert_eq!(models.len(), 1, "{models:?}");
     assert_eq!(models[0]["via"], "google");
 }
+
+#[test]
+fn dynamic_python_names_and_non_module_functions_are_skipped() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/dyn.py",
+        "from langchain.tools import StructuredTool\n\ndef _never_called():\n    pass\n\ndef top(a):\n    pass\n\nT = StructuredTool.from_function(func=_never_called, name=CALL_TOOL, description=\"d\")\n\ndef wrap(server, invoke):\n    def inner(x):\n        pass\n    server.tool(name=\"a\")(invoke)\n    server.tool(name=\"b\")(inner)\n    server.tool(name=\"c\")(top)\n",
+    );
+    assert_eq!(names(&lock_json(&p), "tool"), ["c"]);
+}
+
+#[test]
+fn generic_base_class_is_a_tool_with_params_from_the_first_type_argument() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/skill.py",
+        "class SkillArgs(BaseModel):\n    name: str\n    n: int = 1\n\nclass SkillTool(BaseTool[SkillArgs, SkillResult, SkillConfig]):\n    name = \"skill\"\n",
+    );
+    let lock = lock_json(&p);
+    assert_eq!(names(&lock, "tool"), ["skill"]);
+    assert_eq!(tool_params(&lock, "skill"), ["name", "n?"]);
+}
+
+#[test]
+fn adk_function_tool_takes_params_from_a_def_in_the_same_file() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/adk.py",
+        "from google.adk.tools import FunctionTool\n\ndef lookup(city, units=\"c\"):\n    pass\n\nT = FunctionTool(lookup)\nU = FunctionTool(imported_fn)\n",
+    );
+    let lock = lock_json(&p);
+    assert_eq!(tool_params(&lock, "lookup"), ["city", "units?"]);
+    assert_eq!(tool_params(&lock, "imported_fn").len(), 0);
+}
