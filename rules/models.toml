@@ -135,7 +135,7 @@ pinned_examples = ["o1-2024-12-17", "openai:o3-2025-04-16"]
 
 [[model]]
 provider = "openai"
-pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-4](?:\.[0-9]+)?o?(?:-(?:mini|nano|turbo|preview|instruct|audio|realtime|search|transcribe|tts|codex|chat|latest|vision|pro|high|\d{4}|\d+k))*|gpt-(?:[5-9]|[1-9][0-9])(?:[a-z0-9.-]*?[a-z0-9])??|gpt-(?:image|realtime|live|transcribe|audio|oss)(?:[a-z0-9.-]*?[a-z0-9])??|o[1-9]-(?:mini|pro|preview|deep-research)(?:[a-z0-9-]*?[a-z0-9])??|chatgpt-[a-z0-9.-]*?[a-z0-9]|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]*?[a-z0-9]|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
+pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-4](?:\.[0-9]+)?o?(?:-(?:mini|nano|turbo|preview|instruct|audio|realtime|search|transcribe|tts|codex|chat|latest|vision|pro|high|\d{4}|\d+k))*|gpt-(?:[5-9]|[1-9][0-9])(?:[a-z0-9.-]*?[a-z0-9])??|gpt-(?:image|realtime|live|transcribe|audio|oss)(?:-(?:mini|nano|latest|preview|pro|hd|safeguard|\d[a-z0-9.]*))*|o[1-9]-(?:mini|pro|preview|deep-research)(?:[a-z0-9-]*?[a-z0-9])??|chatgpt-(?:4o|[5-9](?:\.\d+)?)(?:-(?:latest|mini|pro|chat|\d{4}-\d{2}-\d{2}))*|chatgpt-image-(?:latest|mini|\d[a-z0-9.-]*)|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]*?[a-z0-9]|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
 pinned = '-\d{4}-\d{2}-\d{2}$|-\d{4}(?:-preview)?$'
 pinned_examples = [
   "gpt-4o-2024-08-06",
@@ -160,6 +160,8 @@ alias_examples = [
   "gpt-6.2-astra",
   "gpt-5-chat-latest",
   "chatgpt-4o-latest",
+  "chatgpt-image-latest",
+  "chatgpt-image-1.5",
   "o3-mini",
   "o4-mini",
   "o1-pro",
@@ -182,6 +184,15 @@ counter_examples = [
   "gpt-5.",
   "gpt-image-",
   "chatgpt-image-",
+  "chatgpt-account-id",
+  "chatgpt-user",
+  "chatgpt-session-token",
+  "chatgpt-4o-account-id",
+  "gpt-account-id",
+  "gpt-api-key",
+  "gpt-image-key",
+  "gpt-realtime-session",
+  "gpt-oss-header",
   "gpt-3.5-turbo-custom",
   "gpt-4-custom",
   "gpt-4o-mini-custom",
@@ -200,7 +211,7 @@ counter_examples = [
 
 [[model]]
 provider = "google"
-pattern = '^(?:(?P<via>gemini|vertex_ai|vertexai|googleai|google_genai|google_vertexai|google|openrouter/google)[:/])?(?:models/)?(?P<id>(?:gemini-(?:[a-z0-9.-]*\d(?:[a-z0-9.-]*?[a-z0-9])??|(?:pro|flash|ultra|nano)(?:-[a-z0-9.-]*?[a-z0-9])??)|text-embedding-\d{3}|text-multilingual-embedding-\d{3}|embedding-001)(?:-(?P<version>\d{3}))?)$'
+pattern = '^(?:(?P<via>gemini|vertex_ai|vertexai|googleai|google_genai|google_vertexai|google|openrouter/google)[:/])?(?:models/)?(?P<id>(?:gemini-(?:\d+(?:\.\d+)?-[a-z](?:[a-z0-9.-]*?[a-z0-9])??|(?:exp|embedding|live|robotics-er)-[a-z0-9.-]*?\d(?:[a-z0-9.-]*?[a-z0-9])??|(?:pro|flash|ultra|nano)(?:-(?:latest|lite|vision|preview|image|thinking|[a-z0-9.]*\d[a-z0-9.]*))*)|text-embedding-\d{3}|text-multilingual-embedding-\d{3}|embedding-001)(?:-(?P<version>\d{3}))?)$'
 pinned = '-\d{3}$'
 pinned_examples = [
   "gemini-1.5-pro-001",
@@ -234,6 +245,13 @@ counter_examples = [
   "gemini-2.5-",
   "gemini-3.1-",
   "gemini-extension",
+  "gemini-2",
+  "gemini-2.5",
+  "gemini-2-",
+  "gemini-3.1-2",
+  "gemini-api-key",
+  "gemini-pro-api-key",
+  "gemini-session-token",
   "models/",
   "models/user",
   "text-embedding-3",
@@ -246,11 +264,11 @@ counter_examples = [
 
 [[model]]
 provider = "groq"
-pattern = '^(?P<via>groq)/(?P<id>[a-z0-9][a-z0-9._/-]*[-0-9][a-z0-9._/-]*)$'
+pattern = '^(?P<via>groq)/(?P<id>[a-z0-9._/-]*[0-9][a-z0-9._/-]*)$'
 pinned = '-\d{4,5}$'
 pinned_examples = ["groq/llama3-8b-8192", "groq/mixtral-8x7b-32768"]
 alias_examples = ["groq/llama-3.3-70b-versatile", "groq/meta-llama/llama-4-scout-17b-16e-instruct"]
-counter_examples = ["groq", "groq/", "@groq/sdk"]
+counter_examples = ["groq", "groq/", "@groq/sdk", "groq/api-key"]
 
 # Bare Groq ids: a family stem plus a Groq tier word or the context window.
 [[model]]
@@ -278,7 +296,7 @@ alias_examples = [
   "open-mistral-nemo",
   "mistral:mistral-medium-latest",
 ]
-counter_examples = ["mistral", "mistral-common", "mistral-inference", "mistralai", "mistral-client"]
+counter_examples = ["mistral", "mistral-common", "mistral-inference", "mistralai", "mistral-client", "mistral-client-id", "mistral-api-key"]
 
 # --- Cohere --------------------------------------------------------------------------------------
 
@@ -327,15 +345,19 @@ pinned_examples = ["llama-3.1-70b-instruct", "meta-llama-3-8b-instruct", "meta/l
 alias_examples = ["llama3", "llama3.1", "llama-3.1", "meta/llama-3.1"]
 counter_examples = ["llama", "llama3-1", "llama3-8b", "llama-3.", "llama-cpp-python", "llama_index", "llama-index-core", "llama.png"]
 
+# Case-insensitive on purpose: `deepseek-ai/deepseek-v4-pro` and `deepseek-ai/DeepSeek-V4.1-Flash` are the same
+# model family, so both go to deepseek. Other org prefixes (`meta-llama/`, `mistralai/`, `Qwen/`) keep the
+# Hugging Face rule for CamelCase repos: their API ids are lowercase and differently named. Repos with
+# `@<sha>` or a non-model name (`deepseek-ai/Janus-Pro-7B`) fall through to Hugging Face.
 # --- DeepSeek ------------------------------------------------------------------------------------
 
 [[model]]
 provider = "deepseek"
-pattern = '^(?:(?P<via>deepseek|deepseek-ai|openrouter/deepseek)[:/])?(?P<id>deepseek-(?:chat|reasoner|coder|r[0-9]|v[0-9])[a-z0-9.-]*)$'
+pattern = '^(?i:(?:(?P<via>deepseek|deepseek-ai|openrouter/deepseek)[:/])?(?P<id>deepseek-(?:chat|reasoner|coder|r[0-9]|v[0-9])[a-z0-9.-]*))$'
 pinned = '-\d{4}$'
 pinned_examples = ["deepseek-r1-0528"]
-alias_examples = ["deepseek-chat", "deepseek-reasoner", "deepseek-coder", "deepseek/deepseek-reasoner", "deepseek-v3.1"]
-counter_examples = ["deepseek", "deepseek-ai", "deepseek-sdk"]
+alias_examples = ["deepseek-chat", "deepseek-reasoner", "deepseek-coder", "deepseek/deepseek-reasoner", "deepseek-v3.1", "deepseek-ai/deepseek-v4-pro", "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-R1"]
+counter_examples = ["deepseek", "deepseek-ai", "deepseek-sdk", "deepseek-base-url", "deepseek-api-key"]
 
 # --- xAI -----------------------------------------------------------------------------------------
 
@@ -345,7 +367,7 @@ pattern = '^(?:(?P<via>xai|x-ai|openrouter/x-ai)[:/])?(?P<id>grok-(?:[0-9][a-z0-
 pinned = '-\d{4}$'
 pinned_examples = ["grok-2-1212", "grok-4-0709"]
 alias_examples = ["grok-3", "grok-3-mini", "grok-4-fast", "grok-2-latest", "grok-beta", "grok-code-fast-1", "xai/grok-4", "x-ai/grok-4"]
-counter_examples = ["grok", "grok-pattern", "grok-parser", "xai"]
+counter_examples = ["grok", "grok-pattern", "grok-parser", "xai", "grok-api-key"]
 
 # --- Qwen (DashScope and gateways; Hugging Face `Qwen/...` is below) ------------------------------
 
@@ -355,7 +377,7 @@ pattern = '^(?:(?P<via>qwen|dashscope|openrouter/qwen)[:/])?(?P<id>qwen[0-9]*(?:
 pinned = '-\d{4}-\d{2}-\d{2}$|-\d{4}$'
 pinned_examples = ["qwen-max-2025-01-25", "qwen-plus-0125"]
 alias_examples = ["qwen-max", "qwen-plus", "qwen-turbo", "qwen-max-latest", "qwen3-max", "qwen2.5-72b-instruct", "qwen/qwen-2.5-72b-instruct", "dashscope/qwen-plus"]
-counter_examples = ["qwen", "qwen-agent", "qwen-vl-utils", "qwen-code-cli"]
+counter_examples = ["qwen", "qwen-agent", "qwen-vl-utils", "qwen-code-cli", "qwen-api-key", "qwen-session-token"]
 
 # --- Moonshot (Kimi) -----------------------------------------------------------------------------
 
@@ -365,7 +387,7 @@ pattern = '^(?:(?P<via>moonshot|moonshotai|openrouter/moonshotai)[:/])?(?P<id>ki
 pinned = '-\d{4}(?:-[a-z]+)?$'
 pinned_examples = ["kimi-k2-0905-preview", "moonshotai/kimi-k2-0905"]
 alias_examples = ["moonshotai/kimi-k2.5", "kimi-k2.5", "kimi-k2-thinking", "kimi-latest", "moonshot-v1-8k", "openrouter/moonshotai/kimi-k2"]
-counter_examples = ["kimi", "kimi-cli", "moonshot", "moonshotai", "moonshotai/kimi-cli"]
+counter_examples = ["kimi", "kimi-cli", "moonshot", "moonshotai", "moonshotai/kimi-cli", "kimi-api-key", "kimi-user-id"]
 
 # --- Ollama: `family[-variant]:tag`, only with a known family before the colon ----------------------
 # Same principle as Meta: a size or variant tag (`:8b`, `:instruct`) names fixed weights (pinned);
@@ -412,7 +434,7 @@ alias_examples = [
   "Qwen/Qwen2.5-72B-Instruct",
   "google/gemma-3-27b-it",
   "microsoft/Phi-3-mini-4k-instruct",
-  "deepseek-ai/DeepSeek-R1",
+  "deepseek-ai/Janus-Pro-7B",
   "sentence-transformers/all-MiniLM-L6-v2",
   "BAAI/bge-large-en-v1.5",
   "intfloat/e5-large-v2",
@@ -442,4 +464,4 @@ alias_examples = [
   "vertex_ai/meta/llama3-405b-instruct-maas",
   "fireworks_ai/accounts/fireworks/models/llama-v3p1-8b-instruct",
 ]
-counter_examples = ["perplexity/blog", "openrouter/api", "openrouter", "vertex_ai/", "cerebras/cloud", "src/vertex_ai.py"]
+counter_examples = ["perplexity/blog", "openrouter/api", "openrouter", "vertex_ai/", "cerebras/cloud", "src/vertex_ai.py"]  # known gap: `openrouter/api-key` still matches (needs look-around)
