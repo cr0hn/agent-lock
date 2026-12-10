@@ -325,6 +325,7 @@ fn typescript_project_inventory() {
         "id = \"env:MODEL_ID\"\nstatus = \"dynamic\"",
         "params = [\"titulo\", \"descripcion\", \"prioridad?\"]",
         "value = \"0.2\"",
+        "command = \"npx -y @acme/docs-mcp@1.4.2\"\npackage = \"@acme/docs-mcp\"\nversion = \"1.4.2\"",
     ] {
         assert!(lock.contains(expected), "missing {expected:?} in:\n{lock}");
     }

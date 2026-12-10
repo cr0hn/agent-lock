@@ -29,3 +29,6 @@ export async function answer(text: string) {
 
 export const fallback = process.env.ANTHROPIC_MODEL;
 export const model = process.env.MODEL_ID;
+
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+export const transport = new StdioClientTransport({ command: "npx", args: ["-y", "@acme/docs-mcp@1.4.2"] });

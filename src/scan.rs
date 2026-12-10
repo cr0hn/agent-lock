@@ -375,7 +375,9 @@ fn source(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lang: Language)
     {
         for c in r.pattern.captures_iter(code) {
             let url = c.name("url").map(|m| sanitize_url(m.as_str()));
-            let command = c.name("command").map(|m| m.as_str().to_owned());
+            let command = c
+                .name("command")
+                .map(|m| with_args(&lexed, m.as_str(), c.get(0).expect("group 0").end()));
             let (package, version) = command.as_deref().map(launch_package).unwrap_or_default();
             acc.mcp.push(Mcp {
                 file: rel.to_owned(),
@@ -659,6 +661,33 @@ fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
     }
 }
 
+/// Appends the literal items of an `args: [...]` / `args=[...]` list that follows a captured
+/// command within the same call, so `command: "npx", args: ["-y", "pkg@1"]` becomes one command.
+fn with_args(lexed: &Lexed, command: &str, from: usize) -> String {
+    let window_end = (from + 400).min(lexed.code.len());
+    let Some(window) = lexed.code.get(from..window_end) else {
+        return command.to_owned();
+    };
+    let re = Regex::new(r#"\bargs["']?\s*[:=]\s*\["#).expect("valid regex");
+    let Some(m) = re.find(window) else {
+        return command.to_owned();
+    };
+    let open = from + m.end() - 1;
+    let Some(close) = closing(lexed, open) else {
+        return command.to_owned();
+    };
+    let args: Vec<&str> = lexed
+        .literals
+        .iter()
+        .filter(|l| l.start > open && l.end <= close && !l.template)
+        .map(|l| l.text.as_str())
+        .collect();
+    std::iter::once(command)
+        .chain(args)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Index of the bracket that closes the one at `open`, skipping literals.
 fn closing(lexed: &Lexed, open: usize) -> Option<usize> {
     let b = lexed.code.as_bytes();
@@ -804,11 +833,11 @@ fn ts_tool(
         re.find(block)
             .and_then(|m| lexed.literal_at(open + m.end()))
     };
-    let name = named.or_else(|| {
-        field("name")
-            .or_else(|| field("id"))
-            .map(|l| l.text.clone())
-    })?;
+    // A declared `name`/`id` is what the model sees; the variable name is the fallback.
+    let name = field("name")
+        .or_else(|| field("id"))
+        .map(|l| l.text.clone())
+        .or(named)?;
     let description = field("description")
         .map(|l| l.text.clone())
         .unwrap_or_default();
