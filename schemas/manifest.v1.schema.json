@@ -1,0 +1,438 @@
+{
+  "$defs": {
+    "AgentInput": {
+      "additionalProperties": false,
+      "description": "One agent. A component that is absent is treated as \"not captured\",\nwhich is different from an empty list.",
+      "properties": {
+        "guardrails": {
+          "description": "Declared guardrails, in the order they run.",
+          "items": {
+            "$ref": "#/$defs/DeclaredInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable identifier, unique across all manifests passed in one run.",
+          "type": "string"
+        },
+        "mcp": {
+          "description": "MCP connections.",
+          "items": {
+            "$ref": "#/$defs/McpInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model the agent is built with."
+        },
+        "permissions": {
+          "description": "Declared permissions.",
+          "items": {
+            "$ref": "#/$defs/DeclaredInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "prompts": {
+          "description": "Prompts, in the order the agent uses them.",
+          "items": {
+            "$ref": "#/$defs/PromptInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "skills": {
+          "description": "Skills available to the agent.",
+          "items": {
+            "$ref": "#/$defs/SkillInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tools": {
+          "description": "Local tools.",
+          "items": {
+            "$ref": "#/$defs/ToolInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "unresolved": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Components known to depend on runtime data, with the reason.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "DeclaredInput": {
+      "additionalProperties": false,
+      "description": "Declared guardrail or permission. Give at least one evidence field or `unresolved`.",
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "description": "Public configuration. Keys that look like credentials are rejected.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable identifier.",
+          "type": "string"
+        },
+        "path": {
+          "description": "File relative to the root with its definition; hashed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "description": "Precomputed SHA-256 of the definition.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Reference to where it is defined (policy id, package, URL).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "Definition text; hashed and not stored.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unresolved": {
+          "description": "Reason it cannot be captured.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Declared version.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "McpCatalogInput": {
+      "description": "Snapshot of an MCP `tools/list` result. Extra fields (`nextCursor`, `_meta`) are ignored.",
+      "properties": {
+        "tools": {
+          "description": "Tools observed in the server catalog.",
+          "items": {
+            "$ref": "#/$defs/McpToolInput"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tools"
+      ],
+      "type": "object"
+    },
+    "McpInput": {
+      "additionalProperties": false,
+      "description": "MCP connection. Never put headers, tokens or environment variables here.",
+      "properties": {
+        "catalog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpCatalogInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Catalog snapshot inline, in the shape of an MCP `tools/list` result."
+        },
+        "catalog_path": {
+          "description": "Catalog snapshot in a file relative to the root, same shape as `catalog`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable identifier of the connection.",
+          "type": "string"
+        },
+        "server": {
+          "description": "Server reference: URL, package with version, image digest or command.",
+          "type": "string"
+        },
+        "transport": {
+          "description": "Transport, e.g. `stdio`, `streamable-http`, `sse`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "transport",
+        "server"
+      ],
+      "type": "object"
+    },
+    "McpToolInput": {
+      "description": "One tool of an MCP catalog, using MCP field names.",
+      "properties": {
+        "annotations": {
+          "additionalProperties": true,
+          "description": "Tool annotations (`readOnlyHint`, `destructiveHint`...).",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputSchema": {
+          "description": "JSON Schema of the arguments."
+        },
+        "name": {
+          "description": "Tool name.",
+          "type": "string"
+        },
+        "outputSchema": {
+          "description": "JSON Schema of the structured result."
+        },
+        "title": {
+          "description": "Display title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "inputSchema"
+      ],
+      "type": "object"
+    },
+    "ModelInput": {
+      "additionalProperties": false,
+      "description": "Model reference.",
+      "properties": {
+        "id": {
+          "description": "Model identifier as sent to the provider.",
+          "type": "string"
+        },
+        "mutable": {
+          "default": false,
+          "description": "`true` when the identifier is an alias that can point to different models over time.",
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Explicit inference options that are part of the configuration (temperature, max tokens...).",
+          "type": "object"
+        },
+        "provider": {
+          "description": "Provider name, e.g. `openai`, `anthropic`, `ollama`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "id"
+      ],
+      "type": "object"
+    },
+    "PromptInput": {
+      "additionalProperties": false,
+      "description": "Prompt or prompt template. Give exactly one of `path`, `text`, `sha256` or `unresolved`.",
+      "properties": {
+        "id": {
+          "description": "Stable identifier.",
+          "type": "string"
+        },
+        "path": {
+          "description": "File relative to the root; `agent-lock` hashes its bytes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "description": "Precomputed SHA-256 (64 hex characters) of the exact content.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "template": {
+          "default": false,
+          "description": "`true` when the content is a template filled at runtime (hash the template, never the filled text).",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "Exact text; `agent-lock` hashes it and does not store it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unresolved": {
+          "description": "Reason the prompt cannot be captured.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SkillInput": {
+      "additionalProperties": false,
+      "description": "Skill. Give at least one of `path`, `sha256`, `source`, or give `unresolved`.",
+      "properties": {
+        "id": {
+          "description": "Stable identifier.",
+          "type": "string"
+        },
+        "path": {
+          "description": "File or directory relative to the root; `agent-lock` fingerprints it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "description": "Precomputed fingerprint when the files are not available locally.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Origin reference, e.g. `github:org/repo@<commit>/skills/x`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unresolved": {
+          "description": "Reason the skill cannot be captured.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "ToolInput": {
+      "additionalProperties": false,
+      "description": "Local tool. `input_schema` is required unless `unresolved` is given.",
+      "properties": {
+        "description": {
+          "description": "Description the model sees.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Name the model sees.",
+          "type": "string"
+        },
+        "input_schema": {
+          "description": "JSON Schema of the arguments."
+        },
+        "output_schema": {
+          "description": "JSON Schema of the result, when the framework exposes one."
+        },
+        "unresolved": {
+          "description": "Reason the tool cannot be captured.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Top-level manifest document.",
+  "properties": {
+    "agents": {
+      "description": "Agents built by the application.",
+      "items": {
+        "$ref": "#/$defs/AgentInput"
+      },
+      "type": "array"
+    },
+    "manifest_version": {
+      "description": "Must be `1`.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "manifest_version",
+    "agents"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}
