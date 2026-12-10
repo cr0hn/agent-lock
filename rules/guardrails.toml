@@ -133,19 +133,20 @@ id = "guardrails-ai"
 name = "Guardrails AI"
 language = "python"
 patterns = [
-  '''\bGuard\s*\(''',
+  # A bare Guard( only counts after a guardrails import (the name is common in prose and code).
+  '''(?ms)^\s*(?:from|import)\s+guardrails\b.*?\bGuard\s*\(''',
   # Guard.from_rail("file.rail"): identifier = the rail path when it is a literal.
   '''\bGuard\.(?:from_rail|for_rail|from_rail_string|for_rail_string|from_pydantic|for_pydantic|for_string)\s*\(\s*(?:["'](?P<identifier>[^"']+\.rail)["'])?''',
   # Hub validators: hub://guardrails/<name>.
   '''["']hub://guardrails/(?P<identifier>[a-z0-9_-]+)["']''',
 ]
 examples = [
-  "guard = Guard().use(RegexMatch, regex='x', on_fail=OnFailAction.EXCEPTION)",
+  "\"\"\"Doc.\"\"\"\nfrom guardrails import Guard\nguard = Guard().use(RegexMatch, regex='x', on_fail=OnFailAction.EXCEPTION)",
   "guard = Guard.from_rail('support.rail')",
   "guard = Guard.for_pydantic(output_class=Ticket)",
   "guardrails hub install 'hub://guardrails/detect_pii'",
 ]
-counter_examples = ["Guardian(config)", "NemoGuard(x)", "guard = None", "bodyguard()"]
+counter_examples = ["Guardian(config)", "NemoGuard(x)", "guard = None", "bodyguard()", '"""Guard (D-LH1): the build runs hugo"""\nGuard(x)']
 
 [[guardrail]]
 id = "nemo-guardrails"
