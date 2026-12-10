@@ -89,8 +89,25 @@ fn pep508(req: &str) -> Option<(String, Option<String>)> {
     let spec = rest.trim_start_matches('(').trim_end_matches(')').trim();
     Some((
         name.to_owned(),
-        (!spec.is_empty()).then(|| spec.replace(' ', "")),
+        (!spec.is_empty()).then(|| strip_url_secrets(spec).replace(' ', "")),
     ))
+}
+
+/// Drops userinfo, query and fragment from every URL word of a spec, so credentials
+/// in direct references (`git+https://TOKEN@host/r`, `pkg @ https://u:pw@host/a.whl`) never reach the lock.
+fn strip_url_secrets(spec: &str) -> String {
+    spec.split(' ')
+        .map(|word| {
+            let Some((scheme, rest)) = word.split_once("://") else {
+                return word.to_owned();
+            };
+            let rest = rest.split(['?', '#']).next().unwrap_or_default();
+            let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            let host = authority.rsplit('@').next().unwrap_or(authority);
+            format!("{scheme}://{host}{path}")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn pinned_version(spec: Option<&String>) -> Option<String> {
@@ -100,8 +117,27 @@ fn pinned_version(spec: Option<&String>) -> Option<String> {
 }
 
 fn requirements(text: &str) -> Vec<PackageRef> {
-    text.lines()
-        .map(|l| l.split(" #").next().unwrap_or_default().trim())
+    // Join `\` continuations (pip-compile `--hash` lines), then drop options and comments.
+    let mut lines: Vec<String> = Vec::new();
+    let mut open = false;
+    for raw in text.lines() {
+        let cont = raw.trim_end().strip_suffix('\\');
+        let piece = cont.unwrap_or(raw);
+        match lines.last_mut() {
+            Some(last) if open => {
+                last.push(' ');
+                last.push_str(piece);
+            }
+            _ => lines.push(piece.to_owned()),
+        }
+        open = cont.is_some();
+    }
+    lines
+        .iter()
+        .map(|l| {
+            let l = l.split(" #").next().unwrap_or_default();
+            l.split(" --").next().unwrap_or_default().trim()
+        })
         .filter(|l| !l.is_empty() && !l.starts_with(['#', '-']))
         .filter_map(pep508)
         .map(|(name, spec)| {
@@ -208,7 +244,7 @@ fn package_json(text: &str) -> Vec<PackageRef> {
     .iter()
     .filter_map(|k| doc.get(*k)?.as_object())
     .flatten()
-    .filter_map(|(name, spec)| Some(npm(name, Some(spec.as_str()?.to_owned()), None)))
+    .filter_map(|(name, spec)| Some(npm(name, Some(strip_url_secrets(spec.as_str()?)), None)))
     .collect()
 }
 
@@ -367,6 +403,48 @@ mod tests {
         assert_eq!(
             one("Pipfile.lock", pip, "openai").resolved.as_deref(),
             Some("1.2.3")
+        );
+    }
+
+    #[test]
+    fn requirements_hashes_and_options() {
+        let txt = "--index-url https://u:SECRET@pypi.example/simple\n-r base.txt\n-c c.txt\n-e .\n\
+openai==1.2.3 \\\n    --hash=sha256:aa \\\n    --hash=sha256:bb\n\
+httpx==0.27.0 ; python_version > '3' # why\nrequests>=2\n";
+        let pk = parse("requirements.txt", txt);
+        let names: Vec<_> = pk.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["openai", "httpx", "requests"]);
+        assert_eq!(pk[0].declared.as_deref(), Some("==1.2.3"));
+        assert_eq!(pk[0].resolved.as_deref(), Some("1.2.3"));
+        assert_eq!(pk[1].resolved.as_deref(), Some("0.27.0"));
+        assert_eq!(pk[2].resolved, None);
+    }
+
+    #[test]
+    fn url_credentials_are_stripped() {
+        let r = one(
+            "requirements.txt",
+            "anthropic @ https://user:SECRET@host.io/a.whl?token=Q#sha256=ab\n",
+            "anthropic",
+        );
+        assert_eq!(r.declared.as_deref(), Some("@https://host.io/a.whl"));
+        let r = one(
+            "requirements.txt",
+            "pkg @ git+ssh://git@github.com/o/r.git@v1\n",
+            "pkg",
+        );
+        assert_eq!(
+            r.declared.as_deref(),
+            Some("@git+ssh://github.com/o/r.git@v1")
+        );
+        let pj = r#"{"dependencies": {"x": "git+https://TOKEN@github.com/o/r#semver:^1", "y": "^1.0.0"}}"#;
+        assert_eq!(
+            one("package.json", pj, "x").declared.as_deref(),
+            Some("git+https://github.com/o/r")
+        );
+        assert_eq!(
+            one("package.json", pj, "y").declared.as_deref(),
+            Some("^1.0.0")
         );
     }
 

@@ -1,7 +1,9 @@
 //! Coverage report of a lock and the `--require` policies.
 
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::Serialize;
 
 use crate::lock::{Lock, ModelStatus};
@@ -54,6 +56,19 @@ pub struct Audit {
     pub env: usize,
 }
 
+/// Whether an MCP launch version fixes what runs: an exact version (`1.2.3`, `2025.4.8`,
+/// `0.6.0-beta.1`, `1.0.0rc1`) or a container digest. Tags, ranges and wildcards are not.
+#[must_use]
+pub fn is_pinned_version(v: &str) -> bool {
+    static EXACT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\d+(\.\d+)+(?:[-+._]?[A-Za-z0-9][A-Za-z0-9.+_-]*)?$").expect("valid regex")
+    });
+    if let Some(hex) = v.strip_prefix("sha256:") {
+        return hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    EXACT.is_match(v) && !v.split('.').any(|seg| matches!(seg, "x" | "X" | "*"))
+}
+
 /// Builds the coverage summary.
 #[must_use]
 pub fn audit(lock: &Lock) -> Audit {
@@ -96,7 +111,7 @@ pub fn audit(lock: &Lock) -> Audit {
     for m in &lock.mcp {
         let label = format!("{} ({})", m.name, m.file);
         match (&m.package, &m.version, &m.url) {
-            (Some(_), Some(v), _) if v != "latest" => a.pinned_mcp.push(label),
+            (Some(_), Some(v), _) if is_pinned_version(v) => a.pinned_mcp.push(label),
             (None, _, Some(_)) => a.remote_mcp.push(label),
             _ => a.unpinned_mcp.push(label),
         }
@@ -188,4 +203,64 @@ pub fn render(a: &Audit) -> String {
 a declared guardrail does not prove it runs, and values chosen at runtime are not captured.\n",
     );
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lock::Mcp;
+
+    #[test]
+    fn pinned_versions() {
+        let digest = format!("sha256:{}", "a".repeat(64));
+        for v in [
+            "1.2.3",
+            "2025.4.8",
+            "0.6.0-beta.1",
+            "1.0.0rc1",
+            "1.0",
+            digest.as_str(),
+        ] {
+            assert!(is_pinned_version(v), "{v} should be pinned");
+        }
+        for v in [
+            "latest",
+            "next",
+            "^1.0.0",
+            "~1",
+            ">=1",
+            "*",
+            "main",
+            "1",
+            "1.x",
+            "1.2.x",
+            "sha256:abc",
+            "",
+            "v1.2.3",
+        ] {
+            assert!(!is_pinned_version(v), "{v} should not be pinned");
+        }
+    }
+
+    #[test]
+    fn mcp_lists_use_the_same_check() {
+        let mcp = |name: &str, version: &str| Mcp {
+            file: ".mcp.json".to_owned(),
+            name: name.to_owned(),
+            transport: None,
+            command: None,
+            url: None,
+            package: Some("pkg".to_owned()),
+            version: Some(version.to_owned()),
+            env: vec![],
+        };
+        let lock = Lock {
+            mcp: vec![mcp("a", "1.2.3"), mcp("b", "next"), mcp("c", "^1.0.0")],
+            ..Lock::default()
+        };
+        let a = audit(&lock);
+        assert_eq!(a.pinned_mcp, ["a (.mcp.json)"]);
+        assert_eq!(a.unpinned_mcp.len(), 2);
+        assert_eq!(check(&lock, &[Requirement::PinnedMcp]).len(), 2);
+    }
 }
