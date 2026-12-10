@@ -1,15 +1,498 @@
 # TypeScript/JavaScript frameworks, provider SDKs, gateways, guardrail and MCP libraries, tools and MCP in code.
 # Every rule carries examples; `cargo test` checks them. See docs/rules.md.
+# Import regexes are anchored on the quotes, so `ai` never matches `ai-thing` or `@ai-sdk/openai`;
+# each one accepts `from 'x'`, `import 'x'`, `require('x')`, `import('x')` and subpaths (`x/sub`).
+# npm names were checked against registry.npmjs.org on 2026-12-10 (see vault/investigacion/typescript-frameworks-y-sdks.md).
+
+# --- Frameworks ---
 
 [[package]]
 id = "vercel-ai-sdk"
 name = "Vercel AI SDK"
 kind = "framework"
 ecosystem = "npm"
-packages = ["ai"]
-imports = ['''(?:from\s+|require\(\s*|import\(\s*)["']ai["']''']
-examples = ["import { generateText } from 'ai';", "const ai = require(\"ai\")"]
-counter_examples = ["import x from 'ai-thing'"]
+packages = ['ai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:ai)(?:/[^"']*)?["']''']
+examples = ["import x from 'ai';", 'const x = require("ai")', 'import { generateText } from "ai"', "import('ai')", "export { tool } from 'ai/test'"]
+counter_examples = ["import x from 'ai-other'", "const x = require('aix')", "import { openai } from '@ai-sdk/openai'", "import x from 'ai-thing'"]
+
+[[package]]
+id = "langchain-js"
+name = "LangChain.js"
+kind = "framework"
+ecosystem = "npm"
+packages = ['langchain', '@langchain/core', '@langchain/community']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:langchain|@langchain/core|@langchain/community)(?:/[^"']*)?["']''']
+examples = ["import x from 'langchain';", 'const x = require("langchain")', 'import { tool } from "@langchain/core/tools"', "import { y } from '@langchain/core'"]
+counter_examples = ["import x from 'langchain-other'", "const x = require('langchainx')", "import x from '@langchain/openai'"]
+
+[[package]]
+id = "langgraph-js"
+name = "LangGraph.js"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@langchain/langgraph', '@langchain/langgraph-sdk', '@langchain/langgraph-checkpoint']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/langgraph(?:-[a-z0-9-]+)?)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/langgraph';", 'const x = require("@langchain/langgraph")', "import { createReactAgent } from '@langchain/langgraph/prebuilt'", "import { y } from '@langchain/langgraph-sdk'"]
+counter_examples = ["import x from '@langchain/langchainx'", "import x from '@scope-only'"]
+
+[[package]]
+id = "llamaindex-ts"
+name = "LlamaIndex.TS"
+kind = "framework"
+ecosystem = "npm"
+packages = ['llamaindex', '@llamaindex/core', '@llamaindex/workflow', '@llamaindex/readers', '@llamaindex/huggingface']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:llamaindex|@llamaindex/[a-z0-9-]+)(?:/[^"']*)?["']''']
+examples = ["import x from 'llamaindex';", 'const x = require("llamaindex")', 'import { agent } from "@llamaindex/workflow"', "import { y } from '@llamaindex/core'"]
+counter_examples = ["import x from '@scope-only'"]
+
+[[package]]
+id = "mastra"
+name = "Mastra"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@mastra/core', '@mastra/memory', '@mastra/rag', '@mastra/evals', 'mastra']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@mastra/[a-z0-9-]+|mastra)(?:/[^"']*)?["']''']
+examples = ["import x from '@mastra/core';", 'const x = require("@mastra/core")', "import { createTool } from '@mastra/core/tools'", "import { y } from '@mastra/memory'"]
+counter_examples = ["import x from 'mastra-other'", "import x from '@scope-only'"]
+
+[[package]]
+id = "openai-agents-js"
+name = "OpenAI Agents SDK (JS)"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@openai/agents', '@openai/agents-core', '@openai/agents-openai', '@openai/agents-realtime']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@openai/agents(?:-[a-z0-9]+)?)(?:/[^"']*)?["']''']
+examples = ["import x from '@openai/agents';", 'const x = require("@openai/agents")', "import { gitRepo } from '@openai/agents/sandbox'", "import { y } from '@openai/agents-core'"]
+counter_examples = ["import x from '@openai/agentsx'", "import x from '@scope-only'"]
+
+[[package]]
+id = "google-adk-js"
+name = "Google ADK (JS)"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@google/adk', '@google/adk-devtools']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@google/adk(?:-[a-z0-9]+)?)(?:/[^"']*)?["']''']
+examples = ["import x from '@google/adk';", 'const x = require("@google/adk")', "import { y } from '@google/adk-devtools'"]
+counter_examples = ["import x from '@scope-only'"]
+
+[[package]]
+id = "genkit"
+name = "Genkit"
+kind = "framework"
+ecosystem = "npm"
+packages = ['genkit', '@genkit-ai/google-genai', '@genkit-ai/vertexai', '@genkit-ai/mcp', '@genkit-ai/firebase']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:genkit|@genkit-ai/[a-z0-9-]+|genkitx-[a-z0-9-]+)(?:/[^"']*)?["']''']
+examples = ["import x from 'genkit';", 'const x = require("genkit")', "import { z, genkit } from 'genkit/beta'", "import { openAI } from 'genkitx-openai'", "import { y } from '@genkit-ai/google-genai'"]
+counter_examples = ["import x from '@scope-only'"]
+
+[[package]]
+id = "voltagent"
+name = "VoltAgent"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@voltagent/core', '@voltagent/cli', '@voltagent/vercel-ai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@voltagent/[a-z0-9-]+)(?:/[^"']*)?["']''']
+examples = ["import x from '@voltagent/core';", 'const x = require("@voltagent/core")', "import { y } from '@voltagent/cli'"]
+counter_examples = ["import x from '@scope-only'"]
+
+[[package]]
+id = "inngest-agentkit"
+name = "Inngest AgentKit"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@inngest/agent-kit']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@inngest/agent-kit)(?:/[^"']*)?["']''']
+examples = ["import x from '@inngest/agent-kit';", 'const x = require("@inngest/agent-kit")']
+counter_examples = ["import x from '@inngest/agent-kit-other'", "const x = require('@inngest/agent-kitx')"]
+
+[[package]]
+id = "claude-agent-sdk-ts"
+name = "Claude Agent SDK (TypeScript)"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@anthropic-ai/claude-agent-sdk', '@anthropic-ai/claude-code']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@anthropic-ai/claude-agent-sdk|@anthropic-ai/claude-code)(?:/[^"']*)?["']''']
+examples = ["import x from '@anthropic-ai/claude-agent-sdk';", 'const x = require("@anthropic-ai/claude-agent-sdk")', "import { query } from '@anthropic-ai/claude-agent-sdk/core'", "import { y } from '@anthropic-ai/claude-code'"]
+counter_examples = ["import x from '@anthropic-ai/claude-agent-sdk-other'", "const x = require('@anthropic-ai/claude-agent-sdkx')"]
+
+[[package]]
+id = "kaibanjs"
+name = "KaibanJS"
+kind = "framework"
+ecosystem = "npm"
+packages = ['kaibanjs', '@kaibanjs/tools']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:kaibanjs|@kaibanjs/[a-z0-9-]+)(?:/[^"']*)?["']''']
+examples = ["import x from 'kaibanjs';", 'const x = require("kaibanjs")', "import { y } from '@kaibanjs/tools'"]
+counter_examples = ["import x from '@scope-only'"]
+
+[[package]]
+id = "beeai-framework-ts"
+name = "BeeAI Framework (TypeScript)"
+kind = "framework"
+ecosystem = "npm"
+packages = ['beeai-framework']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:beeai-framework)(?:/[^"']*)?["']''']
+examples = ["import x from 'beeai-framework';", 'const x = require("beeai-framework")', 'import { OllamaChatModel } from "beeai-framework/adapters/ollama/backend/chat"']
+counter_examples = ["import x from 'beeai-framework-other'", "const x = require('beeai-frameworkx')"]
+
+[[package]]
+id = "strands-agents-ts"
+name = "Strands Agents (TypeScript)"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@strands-agents/sdk']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@strands-agents/sdk)(?:/[^"']*)?["']''']
+examples = ["import x from '@strands-agents/sdk';", 'const x = require("@strands-agents/sdk")', "import { OpenAIModel } from '@strands-agents/sdk/models/openai'"]
+counter_examples = ["import x from '@strands-agents/sdk-other'", "const x = require('@strands-agents/sdkx')"]
+
+[[package]]
+id = "copilotkit"
+name = "CopilotKit"
+kind = "framework"
+ecosystem = "npm"
+packages = ['@copilotkit/runtime', '@copilotkit/react-core', '@copilotkit/react-ui', '@copilotkit/shared']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@copilotkit/[a-z0-9-]+)(?:/[^"']*)?["']''']
+examples = ["import x from '@copilotkit/runtime';", 'const x = require("@copilotkit/runtime")', "import { y } from '@copilotkit/react-core'"]
+counter_examples = ["import x from '@scope-only'"]
+
+# --- Vercel AI SDK provider packages ---
+
+[[package]]
+id = "ai-sdk-openai"
+name = "AI SDK provider: OpenAI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "openai"
+packages = ['@ai-sdk/openai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/openai)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/openai';", 'const x = require("@ai-sdk/openai")']
+counter_examples = ["import x from '@ai-sdk/openai-other'", "const x = require('@ai-sdk/openaix')", "import x from '@ai-sdk/openai-beta'"]
+
+[[package]]
+id = "ai-sdk-anthropic"
+name = "AI SDK provider: Anthropic"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "anthropic"
+packages = ['@ai-sdk/anthropic']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/anthropic)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/anthropic';", 'const x = require("@ai-sdk/anthropic")']
+counter_examples = ["import x from '@ai-sdk/anthropic-other'", "const x = require('@ai-sdk/anthropicx')", "import x from '@ai-sdk/anthropic-beta'"]
+
+[[package]]
+id = "ai-sdk-google"
+name = "AI SDK provider: Google Generative AI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@ai-sdk/google']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/google)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/google';", 'const x = require("@ai-sdk/google")']
+counter_examples = ["import x from '@ai-sdk/google-other'", "const x = require('@ai-sdk/googlex')", "import x from '@ai-sdk/google-beta'"]
+
+[[package]]
+id = "ai-sdk-google-vertex"
+name = "AI SDK provider: Google Vertex AI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@ai-sdk/google-vertex']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/google-vertex)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/google-vertex';", 'const x = require("@ai-sdk/google-vertex")']
+counter_examples = ["import x from '@ai-sdk/google-vertex-other'", "const x = require('@ai-sdk/google-vertexx')", "import x from '@ai-sdk/google-vertex-beta'"]
+
+[[package]]
+id = "ai-sdk-amazon-bedrock"
+name = "AI SDK provider: Amazon Bedrock"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "bedrock"
+packages = ['@ai-sdk/amazon-bedrock']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/amazon-bedrock)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/amazon-bedrock';", 'const x = require("@ai-sdk/amazon-bedrock")']
+counter_examples = ["import x from '@ai-sdk/amazon-bedrock-other'", "const x = require('@ai-sdk/amazon-bedrockx')", "import x from '@ai-sdk/amazon-bedrock-beta'"]
+
+[[package]]
+id = "ai-sdk-azure"
+name = "AI SDK provider: Azure OpenAI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "azure-openai"
+packages = ['@ai-sdk/azure']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/azure)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/azure';", 'const x = require("@ai-sdk/azure")']
+counter_examples = ["import x from '@ai-sdk/azure-other'", "const x = require('@ai-sdk/azurex')", "import x from '@ai-sdk/azure-beta'"]
+
+[[package]]
+id = "ai-sdk-mistral"
+name = "AI SDK provider: Mistral"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "mistral"
+packages = ['@ai-sdk/mistral']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/mistral)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/mistral';", 'const x = require("@ai-sdk/mistral")']
+counter_examples = ["import x from '@ai-sdk/mistral-other'", "const x = require('@ai-sdk/mistralx')", "import x from '@ai-sdk/mistral-beta'"]
+
+[[package]]
+id = "ai-sdk-cohere"
+name = "AI SDK provider: Cohere"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "cohere"
+packages = ['@ai-sdk/cohere']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/cohere)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/cohere';", 'const x = require("@ai-sdk/cohere")']
+counter_examples = ["import x from '@ai-sdk/cohere-other'", "const x = require('@ai-sdk/coherex')", "import x from '@ai-sdk/cohere-beta'"]
+
+[[package]]
+id = "ai-sdk-groq"
+name = "AI SDK provider: Groq"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "groq"
+packages = ['@ai-sdk/groq']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/groq)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/groq';", 'const x = require("@ai-sdk/groq")']
+counter_examples = ["import x from '@ai-sdk/groq-other'", "const x = require('@ai-sdk/groqx')", "import x from '@ai-sdk/groq-beta'"]
+
+[[package]]
+id = "ai-sdk-togetherai"
+name = "AI SDK provider: Together AI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "together"
+packages = ['@ai-sdk/togetherai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/togetherai)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/togetherai';", 'const x = require("@ai-sdk/togetherai")']
+counter_examples = ["import x from '@ai-sdk/togetherai-other'", "const x = require('@ai-sdk/togetheraix')", "import x from '@ai-sdk/togetherai-beta'"]
+
+[[package]]
+id = "ai-sdk-fireworks"
+name = "AI SDK provider: Fireworks"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "fireworks"
+packages = ['@ai-sdk/fireworks']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/fireworks)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/fireworks';", 'const x = require("@ai-sdk/fireworks")']
+counter_examples = ["import x from '@ai-sdk/fireworks-other'", "const x = require('@ai-sdk/fireworksx')", "import x from '@ai-sdk/fireworks-beta'"]
+
+[[package]]
+id = "ai-sdk-xai"
+name = "AI SDK provider: xAI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "xai"
+packages = ['@ai-sdk/xai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/xai)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/xai';", 'const x = require("@ai-sdk/xai")']
+counter_examples = ["import x from '@ai-sdk/xai-other'", "const x = require('@ai-sdk/xaix')", "import x from '@ai-sdk/xai-beta'"]
+
+[[package]]
+id = "ai-sdk-deepseek"
+name = "AI SDK provider: DeepSeek"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "deepseek"
+packages = ['@ai-sdk/deepseek']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/deepseek)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/deepseek';", 'const x = require("@ai-sdk/deepseek")']
+counter_examples = ["import x from '@ai-sdk/deepseek-other'", "const x = require('@ai-sdk/deepseekx')", "import x from '@ai-sdk/deepseek-beta'"]
+
+[[package]]
+id = "ai-sdk-perplexity"
+name = "AI SDK provider: Perplexity"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "perplexity"
+packages = ['@ai-sdk/perplexity']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/perplexity)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/perplexity';", 'const x = require("@ai-sdk/perplexity")']
+counter_examples = ["import x from '@ai-sdk/perplexity-other'", "const x = require('@ai-sdk/perplexityx')", "import x from '@ai-sdk/perplexity-beta'"]
+
+[[package]]
+id = "ai-sdk-cerebras"
+name = "AI SDK provider: Cerebras"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "cerebras"
+packages = ['@ai-sdk/cerebras']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/cerebras)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/cerebras';", 'const x = require("@ai-sdk/cerebras")']
+counter_examples = ["import x from '@ai-sdk/cerebras-other'", "const x = require('@ai-sdk/cerebrasx')", "import x from '@ai-sdk/cerebras-beta'"]
+
+[[package]]
+id = "ai-sdk-deepinfra"
+name = "AI SDK provider: DeepInfra"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "deepinfra"
+packages = ['@ai-sdk/deepinfra']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/deepinfra)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/deepinfra';", 'const x = require("@ai-sdk/deepinfra")']
+counter_examples = ["import x from '@ai-sdk/deepinfra-other'", "const x = require('@ai-sdk/deepinfrax')", "import x from '@ai-sdk/deepinfra-beta'"]
+
+# --- LangChain.js provider integrations ---
+
+[[package]]
+id = "langchain-openai"
+name = "LangChain.js: OpenAI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "openai"
+packages = ['@langchain/openai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/openai)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/openai';", 'const x = require("@langchain/openai")']
+counter_examples = ["import x from '@langchain/openai-other'", "const x = require('@langchain/openaix')"]
+
+[[package]]
+id = "langchain-anthropic"
+name = "LangChain.js: Anthropic"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "anthropic"
+packages = ['@langchain/anthropic']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/anthropic)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/anthropic';", 'const x = require("@langchain/anthropic")']
+counter_examples = ["import x from '@langchain/anthropic-other'", "const x = require('@langchain/anthropicx')"]
+
+[[package]]
+id = "langchain-google-genai"
+name = "LangChain.js: Google Generative AI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@langchain/google-genai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/google-genai)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/google-genai';", 'const x = require("@langchain/google-genai")']
+counter_examples = ["import x from '@langchain/google-genai-other'", "const x = require('@langchain/google-genaix')"]
+
+[[package]]
+id = "langchain-google-vertexai"
+name = "LangChain.js: Google Vertex AI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@langchain/google-vertexai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/google-vertexai)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/google-vertexai';", 'const x = require("@langchain/google-vertexai")']
+counter_examples = ["import x from '@langchain/google-vertexai-other'", "const x = require('@langchain/google-vertexaix')"]
+
+[[package]]
+id = "langchain-aws"
+name = "LangChain.js: Amazon Bedrock"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "bedrock"
+packages = ['@langchain/aws']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/aws)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/aws';", 'const x = require("@langchain/aws")']
+counter_examples = ["import x from '@langchain/aws-other'", "const x = require('@langchain/awsx')"]
+
+[[package]]
+id = "langchain-ollama"
+name = "LangChain.js: Ollama"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "ollama"
+packages = ['@langchain/ollama']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/ollama)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/ollama';", 'const x = require("@langchain/ollama")']
+counter_examples = ["import x from '@langchain/ollama-other'", "const x = require('@langchain/ollamax')"]
+
+[[package]]
+id = "langchain-groq"
+name = "LangChain.js: Groq"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "groq"
+packages = ['@langchain/groq']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/groq)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/groq';", 'const x = require("@langchain/groq")']
+counter_examples = ["import x from '@langchain/groq-other'", "const x = require('@langchain/groqx')"]
+
+[[package]]
+id = "langchain-mistralai"
+name = "LangChain.js: Mistral"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "mistral"
+packages = ['@langchain/mistralai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/mistralai)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/mistralai';", 'const x = require("@langchain/mistralai")']
+counter_examples = ["import x from '@langchain/mistralai-other'", "const x = require('@langchain/mistralaix')"]
+
+[[package]]
+id = "langchain-cohere"
+name = "LangChain.js: Cohere"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "cohere"
+packages = ['@langchain/cohere']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/cohere)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/cohere';", 'const x = require("@langchain/cohere")']
+counter_examples = ["import x from '@langchain/cohere-other'", "const x = require('@langchain/coherex')"]
+
+# --- Other framework integrations of a provider ---
+
+[[package]]
+id = "llamaindex-openai"
+name = "LlamaIndex.TS: OpenAI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "openai"
+packages = ['@llamaindex/openai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@llamaindex/openai)(?:/[^"']*)?["']''']
+examples = ["import x from '@llamaindex/openai';", 'const x = require("@llamaindex/openai")']
+counter_examples = ["import x from '@llamaindex/openai-other'", "const x = require('@llamaindex/openaix')"]
+
+[[package]]
+id = "llamaindex-anthropic"
+name = "LlamaIndex.TS: Anthropic"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "anthropic"
+packages = ['@llamaindex/anthropic']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@llamaindex/anthropic)(?:/[^"']*)?["']''']
+examples = ["import x from '@llamaindex/anthropic';", 'const x = require("@llamaindex/anthropic")']
+counter_examples = ["import x from '@llamaindex/anthropic-other'", "const x = require('@llamaindex/anthropicx')"]
+
+[[package]]
+id = "llamaindex-ollama"
+name = "LlamaIndex.TS: Ollama"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "ollama"
+packages = ['@llamaindex/ollama']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@llamaindex/ollama)(?:/[^"']*)?["']''']
+examples = ["import x from '@llamaindex/ollama';", 'const x = require("@llamaindex/ollama")']
+counter_examples = ["import x from '@llamaindex/ollama-other'", "const x = require('@llamaindex/ollamax')"]
+
+# --- Provider SDKs ---
+
+[[package]]
+id = "openai-sdk-js"
+name = "OpenAI Node SDK"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "openai"
+packages = ['openai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:openai)(?:/[^"']*)?["']''']
+examples = ["import x from 'openai';", 'const x = require("openai")', "import OpenAI from 'openai';", "import { zodResponseFormat } from 'openai/helpers/zod'"]
+counter_examples = ["import x from 'openai-other'", "const x = require('openaix')", "import x from 'openai-agents'", "import x from '@ai-sdk/openai'"]
+
+[[package]]
+id = "azure-openai-js"
+name = "Azure OpenAI (JS)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "azure-openai"
+packages = ['@azure/openai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@azure/openai)(?:/[^"']*)?["']''', '''\bnew\s+AzureOpenAI\s*\(''', '''\bimport\s*(?:type\s*)?\{[^}]*\bAzureOpenAI\b[^}]*\}\s*from\s*["']openai["']''']
+examples = ["import x from '@azure/openai';", 'const x = require("@azure/openai")', 'const client = new AzureOpenAI({ endpoint, apiVersion })', 'import { OpenAI, AzureOpenAI } from "openai"']
+counter_examples = ["import x from '@azure/openai-other'", "const x = require('@azure/openaix')", 'const c = new OpenAI({ apiKey })']
 
 [[package]]
 id = "anthropic-sdk-js"
@@ -17,12 +500,394 @@ name = "Anthropic TypeScript SDK"
 kind = "provider-sdk"
 ecosystem = "npm"
 provider = "anthropic"
-packages = ["@anthropic-ai/sdk"]
-imports = ['''(?:from\s+|require\(\s*|import\(\s*)["']@anthropic-ai/sdk(?:/[^"']*)?["']''']
-examples = ["import Anthropic from '@anthropic-ai/sdk';"]
+packages = ['@anthropic-ai/sdk', '@anthropic-ai/foundry-sdk']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@anthropic-ai/sdk|@anthropic-ai/foundry-sdk)(?:/[^"']*)?["']''']
+examples = ["import x from '@anthropic-ai/sdk';", 'const x = require("@anthropic-ai/sdk")', "import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod'", "import { y } from '@anthropic-ai/foundry-sdk'"]
+counter_examples = ["import x from '@anthropic-ai/sdk-other'", "const x = require('@anthropic-ai/sdkx')", "import x from '@anthropic-ai/claude-agent-sdk'"]
+
+[[package]]
+id = "anthropic-bedrock-sdk-js"
+name = "Anthropic SDK for Amazon Bedrock (TypeScript)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "bedrock"
+packages = ['@anthropic-ai/bedrock-sdk']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@anthropic-ai/bedrock-sdk)(?:/[^"']*)?["']''']
+examples = ["import x from '@anthropic-ai/bedrock-sdk';", 'const x = require("@anthropic-ai/bedrock-sdk")']
+counter_examples = ["import x from '@anthropic-ai/bedrock-sdk-other'", "const x = require('@anthropic-ai/bedrock-sdkx')"]
+
+[[package]]
+id = "anthropic-vertex-sdk-js"
+name = "Anthropic SDK for Google Vertex AI (TypeScript)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@anthropic-ai/vertex-sdk']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@anthropic-ai/vertex-sdk)(?:/[^"']*)?["']''']
+examples = ["import x from '@anthropic-ai/vertex-sdk';", 'const x = require("@anthropic-ai/vertex-sdk")']
+counter_examples = ["import x from '@anthropic-ai/vertex-sdk-other'", "const x = require('@anthropic-ai/vertex-sdkx')"]
+
+[[package]]
+id = "bedrock-runtime-js"
+name = "Amazon Bedrock Runtime (AWS SDK v3)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "bedrock"
+packages = ['@aws-sdk/client-bedrock-runtime', '@aws-sdk/client-bedrock-agent-runtime']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@aws-sdk/client-bedrock-runtime|@aws-sdk/client-bedrock-agent-runtime)(?:/[^"']*)?["']''']
+examples = ["import x from '@aws-sdk/client-bedrock-runtime';", 'const x = require("@aws-sdk/client-bedrock-runtime")', 'import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime"', "import { y } from '@aws-sdk/client-bedrock-agent-runtime'"]
+counter_examples = ["import x from '@aws-sdk/client-bedrock-runtime-other'", "const x = require('@aws-sdk/client-bedrock-runtimex')", "import x from '@aws-sdk/client-s3'"]
+
+[[package]]
+id = "google-genai-js"
+name = "Google Gen AI SDK (TypeScript)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@google/genai', '@google/generative-ai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@google/genai|@google/generative-ai)(?:/[^"']*)?["']''']
+examples = ["import x from '@google/genai';", 'const x = require("@google/genai")', "import { y } from '@google/generative-ai'"]
+counter_examples = ["import x from '@google/genai-other'", "const x = require('@google/genaix')", "import x from '@google/genai-extra'"]
+
+[[package]]
+id = "google-vertexai-js"
+name = "Google Cloud Vertex AI SDK (Node.js)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "google"
+packages = ['@google-cloud/vertexai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@google-cloud/vertexai)(?:/[^"']*)?["']''']
+examples = ["import x from '@google-cloud/vertexai';", 'const x = require("@google-cloud/vertexai")']
+counter_examples = ["import x from '@google-cloud/vertexai-other'", "const x = require('@google-cloud/vertexaix')"]
+
+[[package]]
+id = "mistral-sdk-js"
+name = "Mistral TypeScript SDK"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "mistral"
+packages = ['@mistralai/mistralai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@mistralai/mistralai)(?:/[^"']*)?["']''']
+examples = ["import x from '@mistralai/mistralai';", 'const x = require("@mistralai/mistralai")', 'import { Mistral } from "@mistralai/mistralai"']
+counter_examples = ["import x from '@mistralai/mistralai-other'", "const x = require('@mistralai/mistralaix')"]
+
+[[package]]
+id = "cohere-sdk-js"
+name = "Cohere TypeScript SDK"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "cohere"
+packages = ['cohere-ai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:cohere-ai)(?:/[^"']*)?["']''']
+examples = ["import x from 'cohere-ai';", 'const x = require("cohere-ai")', "import { CohereClientV2 } from 'cohere-ai'"]
+counter_examples = ["import x from 'cohere-ai-other'", "const x = require('cohere-aix')"]
+
+[[package]]
+id = "groq-sdk-js"
+name = "Groq TypeScript SDK"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "groq"
+packages = ['groq-sdk']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:groq-sdk)(?:/[^"']*)?["']''']
+examples = ["import x from 'groq-sdk';", 'const x = require("groq-sdk")']
+counter_examples = ["import x from 'groq-sdk-other'", "const x = require('groq-sdkx')"]
+
+[[package]]
+id = "ollama-js"
+name = "Ollama JavaScript library"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "ollama"
+packages = ['ollama', 'ollama-ai-provider']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:ollama|ollama-ai-provider)(?:/[^"']*)?["']''']
+examples = ["import x from 'ollama';", 'const x = require("ollama")', "import ollama from 'ollama/browser'", "import { y } from 'ollama-ai-provider'"]
+counter_examples = ["import x from 'ollama-other'", "const x = require('ollamax')", "import x from 'ollama-ui'", "import x from '@langchain/ollama'"]
+
+[[package]]
+id = "together-sdk-js"
+name = "Together AI TypeScript SDK"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "together"
+packages = ['together-ai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:together-ai)(?:/[^"']*)?["']''']
+examples = ["import x from 'together-ai';", 'const x = require("together-ai")']
+counter_examples = ["import x from 'together-ai-other'", "const x = require('together-aix')"]
+
+[[package]]
+id = "huggingface-inference-js"
+name = "Hugging Face Inference (JS)"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "huggingface"
+packages = ['@huggingface/inference']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@huggingface/inference)(?:/[^"']*)?["']''']
+examples = ["import x from '@huggingface/inference';", 'const x = require("@huggingface/inference")']
+counter_examples = ["import x from '@huggingface/inference-other'", "const x = require('@huggingface/inferencex')"]
+
+[[package]]
+id = "cloudflare-workers-ai-js"
+name = "Cloudflare Workers AI"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "cloudflare"
+packages = ['workers-ai-provider', '@cloudflare/ai']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:workers-ai-provider|@cloudflare/ai)(?:/[^"']*)?["']''', '''\.AI\.run\(\s*["']@cf/''']
+examples = ["import x from 'workers-ai-provider';", 'const x = require("workers-ai-provider")', "const r = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages })", "import { y } from '@cloudflare/ai'"]
+counter_examples = ["import x from 'workers-ai-provider-other'", "const x = require('workers-ai-providerx')", "import x from 'workers-ai-providers'", 'env.AI.run(model)']
+
+# --- Gateways ---
+
+[[package]]
+id = "openrouter-js"
+name = "OpenRouter"
+kind = "gateway"
+ecosystem = "npm"
+provider = "openrouter"
+packages = ['@openrouter/sdk', '@openrouter/ai-sdk-provider']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@openrouter/sdk|@openrouter/ai-sdk-provider)(?:/[^"']*)?["']''']
+examples = ["import x from '@openrouter/sdk';", 'const x = require("@openrouter/sdk")', "import { y } from '@openrouter/ai-sdk-provider'"]
+counter_examples = ["import x from '@openrouter/sdk-other'", "const x = require('@openrouter/sdkx')", "import x from '@openrouter/other'"]
+
+[[package]]
+id = "portkey-js"
+name = "Portkey"
+kind = "gateway"
+ecosystem = "npm"
+provider = "portkey"
+packages = ['portkey-ai', '@portkey-ai/gateway']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:portkey-ai|@portkey-ai/gateway)(?:/[^"']*)?["']''']
+examples = ["import x from 'portkey-ai';", 'const x = require("portkey-ai")', "import { y } from '@portkey-ai/gateway'"]
+counter_examples = ["import x from 'portkey-ai-other'", "const x = require('portkey-aix')"]
+
+[[package]]
+id = "vercel-ai-gateway"
+name = "Vercel AI Gateway"
+kind = "gateway"
+ecosystem = "npm"
+provider = "vercel"
+packages = ['@ai-sdk/gateway']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/gateway)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/gateway';", 'const x = require("@ai-sdk/gateway")']
+counter_examples = ["import x from '@ai-sdk/gateway-other'", "const x = require('@ai-sdk/gatewayx')"]
+
+[[package]]
+id = "cloudflare-ai-gateway-js"
+name = "Cloudflare AI Gateway"
+kind = "gateway"
+ecosystem = "npm"
+provider = "cloudflare"
+packages = ['@cloudflare/ai-gateway']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@cloudflare/ai-gateway)(?:/[^"']*)?["']''']
+examples = ["import x from '@cloudflare/ai-gateway';", 'const x = require("@cloudflare/ai-gateway")']
+counter_examples = ["import x from '@cloudflare/ai-gateway-other'", "const x = require('@cloudflare/ai-gatewayx')"]
+
+[[package]]
+id = "litellm-js"
+name = "LiteLLM (JS)"
+kind = "gateway"
+ecosystem = "npm"
+provider = "litellm"
+packages = ['litellm']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:litellm)(?:/[^"']*)?["']''']
+examples = ["import x from 'litellm';", 'const x = require("litellm")']
+counter_examples = ["import x from 'litellm-other'", "const x = require('litellmx')"]
+
+# --- Guardrail and moderation libraries ---
+
+[[package]]
+id = "google-model-armor-js"
+name = "Google Cloud Model Armor"
+kind = "guardrail"
+ecosystem = "npm"
+packages = ['@google-cloud/modelarmor']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@google-cloud/modelarmor)(?:/[^"']*)?["']''']
+examples = ["import x from '@google-cloud/modelarmor';", 'const x = require("@google-cloud/modelarmor")']
+counter_examples = ["import x from '@google-cloud/modelarmor-other'", "const x = require('@google-cloud/modelarmorx')"]
+
+[[package]]
+id = "azure-content-safety-js"
+name = "Azure AI Content Safety"
+kind = "guardrail"
+ecosystem = "npm"
+packages = ['@azure-rest/ai-content-safety', '@azure/ai-content-safety']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@azure-rest/ai-content-safety|@azure/ai-content-safety)(?:/[^"']*)?["']''']
+examples = ["import x from '@azure-rest/ai-content-safety';", 'const x = require("@azure-rest/ai-content-safety")', "import { y } from '@azure/ai-content-safety'"]
+counter_examples = ["import x from '@azure-rest/ai-content-safety-other'", "const x = require('@azure-rest/ai-content-safetyx')", "import x from '@azure/ai-content-safety-extra'"]
+
+[[package]]
+id = "arcjet-guard"
+name = "Arcjet Guards"
+kind = "guardrail"
+ecosystem = "npm"
+packages = ['@arcjet/guard']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@arcjet/guard)(?:/[^"']*)?["']''']
+examples = ["import x from '@arcjet/guard';", 'const x = require("@arcjet/guard")']
+counter_examples = ["import x from '@arcjet/guard-other'", "const x = require('@arcjet/guardx')"]
+
+# --- MCP ---
+
+[[package]]
+id = "mcp-sdk-js"
+name = "Model Context Protocol TypeScript SDK"
+kind = "mcp"
+ecosystem = "npm"
+packages = ['@modelcontextprotocol/sdk']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@modelcontextprotocol/sdk)(?:/[^"']*)?["']''']
+examples = ["import x from '@modelcontextprotocol/sdk';", 'const x = require("@modelcontextprotocol/sdk")', "import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'"]
+counter_examples = ["import x from '@modelcontextprotocol/sdk-other'", "const x = require('@modelcontextprotocol/sdkx')", "import x from '@modelcontextprotocol/inspector'"]
+
+[[package]]
+id = "ai-sdk-mcp"
+name = "AI SDK MCP client"
+kind = "mcp"
+ecosystem = "npm"
+packages = ['@ai-sdk/mcp']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@ai-sdk/mcp)(?:/[^"']*)?["']''']
+examples = ["import x from '@ai-sdk/mcp';", 'const x = require("@ai-sdk/mcp")', "import { StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio'"]
+counter_examples = ["import x from '@ai-sdk/mcp-other'", "const x = require('@ai-sdk/mcpx')"]
+
+[[package]]
+id = "langchain-mcp-adapters"
+name = "LangChain MCP adapters"
+kind = "mcp"
+ecosystem = "npm"
+packages = ['@langchain/mcp-adapters']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@langchain/mcp-adapters)(?:/[^"']*)?["']''']
+examples = ["import x from '@langchain/mcp-adapters';", 'const x = require("@langchain/mcp-adapters")']
+counter_examples = ["import x from '@langchain/mcp-adapters-other'", "const x = require('@langchain/mcp-adaptersx')"]
+
+[[package]]
+id = "mastra-mcp"
+name = "Mastra MCP"
+kind = "mcp"
+ecosystem = "npm"
+packages = ['@mastra/mcp']
+imports = ['''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@mastra/mcp)(?:/[^"']*)?["']''']
+examples = ["import x from '@mastra/mcp';", 'const x = require("@mastra/mcp")']
+counter_examples = ["import x from '@mastra/mcp-other'", "const x = require('@mastra/mcpx')"]
+
+# --- Tools (the call must carry name or id, description and a z.object schema; see src/scan.rs) ---
+
+# `tool(` covers Vercel AI SDK, OpenAI Agents JS, LangChain.js, LlamaIndex.TS and Strands. Claude Agent SDK `tool("n", "d", {..})` takes positional arguments and is only named when assigned to a variable.
 
 [[tool]]
 id = "ai-sdk-tool"
 language = "typescript"
 pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\btool\s*\('''
-examples = ["crear_ticket: tool({", "const search = tool({"]
+examples = ['crear_ticket: tool({', 'const search = tool({', "tool({ name: 'get_weather' })"]
+
+[[tool]]
+id = "ts-create-tool"
+language = "typescript"
+pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*:\s*)?\bcreateTool\s*\('''
+examples = ['weather: createTool({', "const t = createTool({ id: 'get-weather' })"]
+
+[[tool]]
+id = "ts-define-tool"
+language = "typescript"
+pattern = '''\bdefineTool\s*\('''
+examples = ["const getWeather = ai.defineTool({ name: 'getWeather' }, async () => 1)"]
+
+[[tool]]
+id = "ts-langchain-class-tool"
+language = "typescript"
+pattern = '''\bnew\s+(?:DynamicStructuredTool|DynamicTool|FunctionTool|StructuredTool)\s*\('''
+examples = ["new DynamicStructuredTool({ name: 'x' })", "const t = new FunctionTool({ name: 'x' })"]
+
+# --- MCP servers in code (groups `transport`, `url`, `command`; the engine keeps only the launcher of `command`, `args` cannot be joined by a regex) ---
+
+[[mcp_code]]
+id = "ts-mcp-stdio-client-transport"
+language = "typescript"
+pattern = '''\bnew\s+(?:Experimental_)?(?P<transport>Stdio)(?:Client|MCP)Transport\s*\(\s*\{\s*command\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["new StdioClientTransport({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-everything'] })", "new StdioMCPTransport({\n  command: \"node\",\n  args: ['server.js'],\n})"]
+counter_examples = ['new StdioServerTransport()']
+
+[[mcp_code]]
+id = "ts-mcp-http-client-transport"
+language = "typescript"
+pattern = '''\bnew\s+(?P<transport>StreamableHTTP|SSE)ClientTransport\s*\(\s*new\s+URL\s*\(\s*["'](?P<url>[^"']+)["']'''
+examples = ["new StreamableHTTPClientTransport(new URL('https://mcp.example.com/mcp'))", 'new SSEClientTransport(new URL("http://localhost:3000/sse"), opts)']
+counter_examples = ['new StreamableHTTPServerTransport({})']
+
+[[mcp_code]]
+id = "ts-mcp-typed-url"
+language = "typescript"
+pattern = '''\btype\s*:\s*["'](?P<transport>sse|http|streamable-http|streamableHttp)["']\s*,\s*url\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["createMCPClient({ transport: { type: 'sse', url: 'https://mcp.example.com/sse' } })", 'experimental_createMCPClient({ transport: { type: "http", url: "https://x.dev/mcp", headers } })', "mcpServers: { docs: { type: 'http', url: 'https://docs.example.com/mcp' } }"]
+counter_examples = ["type: 'sse'", "{ type: 'text', url: 'x' }"]
+
+[[mcp_code]]
+id = "openai-agents-mcp-stdio-full-command"
+language = "typescript"
+pattern = '''\bnew\s+MCPServer(?P<transport>Stdio)\s*\(\s*\{[^}]*?\bfullCommand\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["new MCPServerStdio({ name: 'fs', fullCommand: 'npx -y @modelcontextprotocol/server-filesystem ./data' })"]
+
+[[mcp_code]]
+id = "openai-agents-mcp-stdio"
+language = "typescript"
+pattern = '''\bnew\s+MCPServer(?P<transport>Stdio)\s*\(\s*\{[^}]*?\bcommand\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["new MCPServerStdio({ name: 'git', command: 'uvx', args: ['mcp-server-git'] })"]
+counter_examples = ["new MCPServerStdio({ name: 'fs', fullCommand: 'npx x' })"]
+
+[[mcp_code]]
+id = "openai-agents-mcp-http"
+language = "typescript"
+pattern = '''\bnew\s+MCPServer(?P<transport>StreamableHttp|SSE)\s*\(\s*\{[^}]*?\burl\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["new MCPServerStreamableHttp({ url: 'https://mcp.example.com/mcp', name: 'x' })", "new MCPServerSSE({\n  name: 'x',\n  url: \"http://localhost:8000/sse\",\n})"]
+
+[[mcp_code]]
+id = "openai-agents-hosted-mcp"
+language = "typescript"
+pattern = '''\bhostedMcpTool\s*\(\s*\{[^}]*?\bserverUrl\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["hostedMcpTool({ serverLabel: 'docs', serverUrl: 'https://gitmcp.io/openai/codex' })"]
+
+[[mcp_code]]
+id = "mastra-mcp-client-url"
+language = "typescript"
+pattern = '''\bnew\s+MCPClient\s*\(\s*\{[^}]*?\bservers\s*:\s*\{\s*["']?[\w$-]+["']?\s*:\s*\{\s*url\s*:\s*new\s+URL\s*\(\s*["'](?P<url>[^"']+)["']'''
+examples = ["new MCPClient({ servers: { docs: { url: new URL('https://mcp.example.com/mcp') } } })"]
+
+[[mcp_code]]
+id = "mastra-mcp-client-command"
+language = "typescript"
+pattern = '''\bnew\s+MCPClient\s*\(\s*\{[^}]*?\bservers\s*:\s*\{\s*["']?[\w$-]+["']?\s*:\s*\{\s*command\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["new MCPClient({ servers: { fs: { command: 'npx', args: ['-y', 'x'] } } })"]
+
+[[mcp_code]]
+id = "langchain-mcp-client-url"
+language = "typescript"
+pattern = '''\bnew\s+(?:MultiServerMCPClient|MCPAdapter)\s*\(\s*\{[^}]*?\b(?:mcpServers|servers)\s*:\s*\{\s*["']?[\w$-]+["']?\s*:\s*\{[^}]*?\burl\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["new MultiServerMCPClient({ mcpServers: { math: { transport: 'sse', url: 'https://x.dev/sse' } } })"]
+
+[[mcp_code]]
+id = "langchain-mcp-client-command"
+language = "typescript"
+pattern = '''\bnew\s+(?:MultiServerMCPClient|MCPAdapter)\s*\(\s*\{[^}]*?\b(?:mcpServers|servers)\s*:\s*\{\s*["']?[\w$-]+["']?\s*:\s*\{[^}]*?\bcommand\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["new MCPAdapter({ servers: { x: { command: 'node', args: ['s.js'] } } })"]
+
+# --- Inline prompts (the pattern ends where the string literal starts) ---
+
+[[prompt]]
+id = "ts-system-key"
+language = "typescript"
+pattern = '''\b(?:system|systemPrompt|systemInstruction|instructions?)\s*:\s*'''
+examples = ["generateText({ model, system: 'You are helpful.' })", 'new Agent({ instructions: `Be brief ${x}` })', 'createAgent({ systemPrompt: "x" })', "config: { systemInstruction: 'x' }", "new LlmAgent({ instruction: 'x' })"]
+counter_examples = ['const ecosystem = 1', "ecosystem: 'x'", 'this.system.x']
+
+[[prompt]]
+id = "ts-system-message-class"
+language = "typescript"
+pattern = '''\bnew\s+(?:SystemMessage|SystemMessagePromptTemplate)\s*\(\s*|\bSystemMessage(?:PromptTemplate)?\.fromTemplate\s*\(\s*'''
+examples = ["new SystemMessage('You are a bot')", 'SystemMessagePromptTemplate.fromTemplate(`x`)']
+counter_examples = ["new HumanMessage('x')"]
+
+[[prompt]]
+id = "ts-system-role-message"
+language = "typescript"
+pattern = '''\brole\s*:\s*["'](?:system|developer)["']\s*,\s*content\s*:\s*|\[\s*["'](?:system|developer)["']\s*,\s*'''
+examples = ["{ role: 'system', content: 'You are x' }", "ChatPromptTemplate.fromMessages([['system', 'You are x'], ['human', '{q}']])", '{ role: "developer", content: `x` }']
+counter_examples = ["{ role: 'user', content: 'hi' }"]
+
