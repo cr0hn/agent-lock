@@ -1,0 +1,21 @@
+{
+  "name": "agent-lock-example-typescript-ai-sdk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "export": "tsx src/export-manifest.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "demo": "bash demo.sh"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.133",
+    "ai": "7.1.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
