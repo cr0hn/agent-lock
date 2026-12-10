@@ -1,0 +1,2 @@
+# Scan and rule-check functions are flat sequences of independent steps.
+too-many-lines-threshold = 160

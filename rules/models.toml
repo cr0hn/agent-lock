@@ -1,0 +1,28 @@
+# Model id literals. First matching rule wins, so specific routes (Bedrock ids) come before
+# generic provider families. `pattern` must match the whole literal; named groups:
+# `id` (stored id, default whole literal), `via` (routing prefix), `version` (snapshot).
+# `pinned` is tested on the id: match = pinned snapshot, no match = moving alias.
+
+[[model]]
+provider = "bedrock"
+pattern = '^(?:(?P<via>bedrock)/)?(?P<id>(?:(?:us|eu|apac|au|jp|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer)\.[a-z0-9][a-z0-9.]*-[a-z0-9.:-]*?(?:-(?P<version>v\d+(?::\d+)?))?)$'
+pinned = '-v\d+(?::\d+)?$'
+pinned_examples = ["anthropic.claude-3-5-sonnet-20240620-v1:0", "us.anthropic.claude-sonnet-4-20250514-v1:0"]
+alias_examples = ["amazon.nova-pro"]
+counter_examples = ["anthropic.com"]
+
+[[model]]
+provider = "anthropic"
+pattern = '^(?:(?P<via>anthropic)[:/])?(?P<id>claude-[a-z0-9.-]*\d[a-z0-9.-]*?(?:-(?P<version>\d{8}))?)$'
+pinned = '-\d{8}$'
+pinned_examples = ["claude-3-5-sonnet-20241022", "anthropic:claude-sonnet-4-20250514"]
+alias_examples = ["claude-3-5-sonnet-latest", "claude-sonnet-4-5"]
+counter_examples = ["claude", "claude-code"]
+
+[[model]]
+provider = "openai"
+pattern = '^(?:(?P<via>openai|azure)[:/])?(?P<id>(?:gpt-[0-9][a-z0-9.-]*|o[1-9](?:-[a-z0-9-]+)?|chatgpt-[a-z0-9.-]+|text-embedding-[a-z0-9-]+)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
+pinned = '-\d{4}-\d{2}-\d{2}$'
+pinned_examples = ["gpt-4o-2024-08-06", "openai:gpt-4o-mini-2024-07-18"]
+alias_examples = ["gpt-4o", "o3-mini", "text-embedding-3-small"]
+counter_examples = ["gpt", "o1x"]

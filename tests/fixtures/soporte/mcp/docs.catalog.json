@@ -1,5 +1,0 @@
-{"tools": [
-  {"name": "search_docs", "description": "Search the product documentation.",
-   "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-   "annotations": {"readOnlyHint": true}}
-], "nextCursor": null}

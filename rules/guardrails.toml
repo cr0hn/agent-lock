@@ -1,0 +1,11 @@
+# Guardrail libraries (as [[package]] with kind = "guardrail") and guardrail usage in code
+# ([[guardrail]]). Named groups `identifier` and `version` are recorded in ai.lock.
+
+[[guardrail]]
+id = "bedrock-guardrails"
+name = "Amazon Bedrock Guardrails"
+language = "any"
+patterns = [
+  '''["']?guardrail(?:Identifier|_identifier|_id|Id)["']?\s*[:=]\s*["'](?P<identifier>[^"']+)["'][\s\S]{0,200}?["']?guardrail(?:Version|_version)["']?\s*[:=]\s*["'](?P<version>[^"']+)["']''',
+]
+examples = ["guardrailConfig={'guardrailIdentifier': 'gr-123', 'guardrailVersion': '2'}"]

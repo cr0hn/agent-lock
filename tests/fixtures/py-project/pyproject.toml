@@ -1,0 +1,4 @@
+[project]
+name = "support-bot"
+version = "0.1.0"
+dependencies = ["anthropic>=0.40", "openai>=1.50", "boto3>=1.35", "pydantic-ai-slim[openai]==2.80.0", "requests>=2"]

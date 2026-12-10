@@ -1,0 +1,53 @@
+# Python frameworks, provider SDKs, gateways, guardrail and MCP libraries, tools and MCP in code.
+# Every rule carries examples; `cargo test` checks them. See docs/rules.md.
+
+[[package]]
+id = "pydantic-ai"
+name = "Pydantic AI"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["pydantic-ai", "pydantic-ai-slim"]
+imports = ['(?m)^\s*(?:from|import)\s+pydantic_ai\b']
+examples = ["from pydantic_ai import Agent", "import pydantic_ai"]
+counter_examples = ["from pydantic import BaseModel"]
+
+[[package]]
+id = "anthropic-sdk-python"
+name = "Anthropic Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "anthropic"
+packages = ["anthropic"]
+imports = ['(?m)^\s*(?:from|import)\s+anthropic\b']
+examples = ["import anthropic", "from anthropic import AnthropicBedrock"]
+
+[[package]]
+id = "bedrock-boto3"
+name = "Amazon Bedrock (boto3)"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "bedrock"
+packages = ["boto3", "aioboto3"]
+usage_required = true
+imports = ['''client\(\s*(?:service_name\s*=\s*)?["']bedrock(?:-runtime|-agent-runtime)?["']''']
+examples = ["boto3.client('bedrock-runtime')", "session.client(service_name=\"bedrock-runtime\", region_name=r)"]
+counter_examples = ["boto3.client('s3')"]
+
+[[tool]]
+id = "python-tool-decorator"
+language = "python"
+pattern = '''(?m)^[ \t]*@(?:[A-Za-z_]\w*\.)*(?:tool|tool_plain|function_tool)\b(?:\(\s*(?:name\s*=\s*)?["'](?P<name>[^"']+)["'][^)]*\)|\([^)]*\))?[ \t]*$'''
+examples = ["@agent.tool", "@agent.tool_plain", "@function_tool", "@tool(\"search\")", "@mcp.tool()"]
+
+[[mcp_code]]
+id = "pydantic-ai-mcp-http"
+language = "python"
+pattern = '''MCPServer(?P<transport>StreamableHTTP|SSE|HTTP)\(\s*(?:url\s*=\s*)?["'](?P<url>[^"']+)'''
+examples = ["MCPServerStreamableHTTP('https://mcp.example.com/mcp')"]
+
+[[prompt]]
+id = "python-system-prompt"
+language = "python"
+pattern = '\b(?:system_prompt|instructions|system_message|system)\s*=\s*'
+examples = ["Agent(model, system_prompt='x')", "instructions = \"\"\"x\"\"\""]
+counter_examples = ["system_prompts.append(x)"]

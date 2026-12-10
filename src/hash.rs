@@ -20,6 +20,26 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         })
 }
 
+/// SHA-256 of text content with line endings normalized (`\r\n` -> `\n`), so the same
+/// file hashes the same on Windows and Unix checkouts.
+#[must_use]
+pub fn sha256_text(bytes: &[u8]) -> String {
+    if !bytes.windows(2).any(|w| w == b"\r\n") {
+        return sha256_hex(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    sha256_hex(&out)
+}
+
 /// Whether `s` is a 64-character lowercase hex digest.
 #[must_use]
 pub fn is_sha256_hex(s: &str) -> bool {
@@ -70,7 +90,7 @@ fn entry_value(path: &Path, meta: &fs::Metadata) -> Result<String> {
         Ok(format!("symlink:{}", sha256_hex(target.as_bytes())))
     } else {
         let bytes = fs::read(path).map_err(|e| Error::io(path, e))?;
-        Ok(sha256_hex(&bytes))
+        Ok(sha256_text(&bytes))
     }
 }
 
@@ -112,6 +132,12 @@ mod tests {
             sha256_hex(b""),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn crlf_and_lf_hash_the_same() {
+        assert_eq!(sha256_text(b"a\r\nb\r\n"), sha256_text(b"a\nb\n"));
+        assert_ne!(sha256_text(b"a\rb"), sha256_text(b"ab"));
     }
 
     #[test]

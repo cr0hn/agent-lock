@@ -1,18 +1,23 @@
 //! `agent-lock` command line.
 
+use std::fmt::Write as _;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use agent_lock::audit::{self, Requirement};
 use agent_lock::diff::{self, Report};
-use agent_lock::lock::DEFAULT_LOCK_PATH;
-use agent_lock::{Component, Lock, Result, audit, read_manifests, render};
+use agent_lock::lock::{DEFAULT_LOCK_PATH, write_atomic};
+use agent_lock::rules::Ecosystem;
+use agent_lock::{Lock, Result, RuleSet, cyclonedx, scan};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// Pin and verify the observable configuration of AI agents.
+/// Lockfile for the AI and agent side of a project: frameworks, provider SDKs, models,
+/// guardrails, settings, tools, MCP servers, prompts and skills, found by scanning
+/// Python and TypeScript code without running it.
 ///
-/// Exit codes: 0 = matches / success, 1 = differences found (verify),
-/// 2 = invalid input or lock, missing required evidence, or any other error.
+/// Exit codes: 0 = success / matches, 1 = the project differs from ai.lock (verify),
+/// 2 = error, invalid lock, or a --require policy failed.
 #[derive(Parser)]
 #[command(version, about, long_about)]
 struct Cli {
@@ -22,124 +27,99 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create or update the lockfile from the current manifests.
+    /// Scan the project and write ai.lock.
     Generate {
         #[command(flatten)]
-        input: Input,
-        #[command(flatten)]
-        lock: LockPath,
+        target: Target,
     },
-    /// Check that the current manifests match the lockfile. Never writes.
+    /// Scan the project and check it matches ai.lock. Never writes.
     Verify {
         #[command(flatten)]
-        input: Input,
-        #[command(flatten)]
-        lock: LockPath,
+        target: Target,
         #[command(flatten)]
         require: Require,
         #[command(flatten)]
         format: Format,
     },
-    /// Show differences: lockfile vs current manifests, or between two lockfiles.
+    /// Show differences: ai.lock vs the project, or between two lockfiles.
     Diff {
-        /// Two lockfiles to compare, OLD then NEW (e.g. base branch vs pull request).
-        #[arg(num_args = 2, value_names = ["OLD", "NEW"], conflicts_with_all = ["manifest", "lock"])]
+        /// Two lockfiles, OLD then NEW (e.g. base branch vs pull request).
+        #[arg(num_args = 2, value_names = ["OLD", "NEW"])]
         locks: Vec<PathBuf>,
-        /// Manifest(s) to compare against the lockfile.
-        #[arg(short, long = "manifest", value_name = "FILE")]
-        manifest: Vec<PathBuf>,
-        /// Lockfile to compare against the manifests.
-        #[arg(short, long, value_name = "FILE")]
-        lock: Option<PathBuf>,
-        /// Directory relative paths in the manifests resolve against.
-        #[arg(long, value_name = "DIR", default_value = ".")]
-        root: PathBuf,
+        #[command(flatten)]
+        target: Target,
         #[command(flatten)]
         format: Format,
     },
-    /// Report what the lockfile pins by content, by reference, and what is unresolved.
+    /// Summarize what ai.lock pins and what it cannot.
     Audit {
         #[command(flatten)]
-        lock: LockPath,
+        target: Target,
         #[command(flatten)]
         require: Require,
         #[command(flatten)]
         format: Format,
     },
-    /// Print the JSON Schema of the manifest or lockfile format.
-    Schema {
-        /// Which document.
-        #[arg(value_enum)]
-        document: Document,
+    /// Export ai.lock as a CycloneDX 1.6 BOM (JSON).
+    Export {
+        #[command(flatten)]
+        target: Target,
+        /// Output file; standard output when absent.
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
     },
+    /// List what the embedded rules detect.
+    Rules,
 }
 
 #[derive(Args)]
-struct Input {
-    /// Manifest file(s) produced by your exporter; `-` reads standard input.
-    #[arg(short, long = "manifest", value_name = "FILE", required = true)]
-    manifest: Vec<PathBuf>,
-    /// Directory relative paths in the manifests resolve against.
+struct Target {
+    /// Project root to scan.
     #[arg(long, value_name = "DIR", default_value = ".")]
     root: PathBuf,
+    /// Lockfile path (default: ai.lock in the project root).
+    #[arg(short = 'l', long = "lock", value_name = "FILE")]
+    lock: Option<PathBuf>,
 }
 
-#[derive(Args)]
-struct LockPath {
-    /// Lockfile path.
-    #[arg(short = 'l', long = "lock", value_name = "FILE", default_value = DEFAULT_LOCK_PATH)]
-    path: PathBuf,
+impl Target {
+    fn lock_path(&self) -> PathBuf {
+        self.lock
+            .clone()
+            .unwrap_or_else(|| self.root.join(DEFAULT_LOCK_PATH))
+    }
 }
 
 #[derive(Args)]
 struct Require {
-    /// Fail with exit code 2 unless these components carry complete evidence
-    /// (nothing unresolved, no mutable model alias, skills fingerprinted, MCP catalog snapshots).
-    #[arg(
-        long = "require-complete",
-        value_enum,
-        value_delimiter = ',',
-        value_name = "COMPONENT"
-    )]
-    components: Vec<Selector>,
-}
-
-impl Require {
-    fn components(&self) -> Vec<Component> {
-        if self.components.contains(&Selector::All) {
-            return Component::ALL.to_vec();
-        }
-        self.components
-            .iter()
-            .filter_map(|s| s.component())
-            .collect()
-    }
+    /// Fail with exit code 2 unless these policies hold (comma separated).
+    #[arg(long, value_enum, value_delimiter = ',', value_name = "POLICY")]
+    require: Vec<Policy>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum Selector {
-    All,
-    Model,
-    Prompts,
-    Skills,
-    Tools,
-    Mcp,
+enum Policy {
+    /// Every model is a pinned snapshot.
+    PinnedModels,
+    /// Every MCP server launched from a package fixes its version.
+    PinnedMcp,
+    /// Every component has a version resolved by a lockfile.
+    ResolvedVersions,
+    /// At least one guardrail is present.
     Guardrails,
-    Permissions,
 }
 
-impl Selector {
-    fn component(self) -> Option<Component> {
-        Some(match self {
-            Self::All => return None,
-            Self::Model => Component::Model,
-            Self::Prompts => Component::Prompts,
-            Self::Skills => Component::Skills,
-            Self::Tools => Component::Tools,
-            Self::Mcp => Component::Mcp,
-            Self::Guardrails => Component::Guardrails,
-            Self::Permissions => Component::Permissions,
-        })
+impl Require {
+    fn requirements(&self) -> Vec<Requirement> {
+        self.require
+            .iter()
+            .map(|p| match p {
+                Policy::PinnedModels => Requirement::PinnedModels,
+                Policy::PinnedMcp => Requirement::PinnedMcp,
+                Policy::ResolvedVersions => Requirement::ResolvedVersions,
+                Policy::Guardrails => Requirement::Guardrails,
+            })
+            .collect()
     }
 }
 
@@ -156,12 +136,6 @@ enum OutputFormat {
     Json,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum Document {
-    Manifest,
-    Lock,
-}
-
 /// Writes to stdout. A closed pipe (`agent-lock audit | head`) is not an error:
 /// the exit code already decided is kept. Other write errors are reported on stderr.
 fn out(s: &str) {
@@ -172,8 +146,10 @@ fn out(s: &str) {
     }
 }
 
-macro_rules! outln {
-    ($($arg:tt)*) => { out(&format!("{}\n", format_args!($($arg)*))) };
+fn json(v: &impl serde::Serialize) -> String {
+    let mut s = serde_json::to_string_pretty(v).expect("output serializes");
+    s.push('\n');
+    s
 }
 
 fn main() -> ExitCode {
@@ -187,122 +163,152 @@ fn main() -> ExitCode {
     }
 }
 
-fn current(input: &Input) -> Result<Lock> {
-    Lock::build(&read_manifests(&input.manifest)?, &input.root)
+fn current(root: &Path, rules: &RuleSet) -> Result<Lock> {
+    scan::scan(root, rules)
 }
 
-fn print_json(v: &impl serde::Serialize) {
-    outln!(
-        "{}",
-        serde_json::to_string_pretty(v).expect("output serializes")
-    );
-}
-
-/// Prints missing evidence and returns whether any was found.
-fn check_required(lock: &Lock, require: &Require) -> bool {
-    let gaps = audit::missing_evidence(lock, &require.components());
+/// Prints failed policies and returns whether any failed.
+fn failed(lock: &Lock, require: &Require) -> bool {
+    let gaps = audit::check(lock, &require.requirements());
     for g in &gaps {
-        eprintln!("missing required evidence: {g}");
+        eprintln!("policy failed: {g}");
     }
     !gaps.is_empty()
 }
 
+fn report(r: &Report, format: OutputFormat) {
+    match format {
+        OutputFormat::Text => out(&diff::render(r)),
+        OutputFormat::Json => out(&json(r)),
+    }
+}
+
 fn run(command: Command) -> Result<ExitCode> {
+    let rules = RuleSet::embedded()?;
     match command {
-        Command::Generate { input, lock } => {
-            let new = current(&input)?;
-            let written = new.write(&lock.path)?;
-            let state = if written { "wrote" } else { "unchanged" };
-            outln!(
-                "{state} {} ({} agent(s))",
-                lock.path.display(),
-                new.agents.len()
-            );
+        Command::Generate { target } => {
+            let lock = current(&target.root, &rules)?;
+            let path = target.lock_path();
+            let state = if lock.write(&path)? {
+                "wrote"
+            } else {
+                "unchanged"
+            };
+            out(&format!(
+                "{state} {}: {} components, {} models, {} guardrails, {} MCP servers, {} tools\n",
+                path.display(),
+                lock.components.len(),
+                lock.models.len(),
+                lock.guardrails.len(),
+                lock.mcp.len(),
+                lock.tools.len()
+            ));
             Ok(ExitCode::SUCCESS)
         }
         Command::Verify {
-            input,
-            lock,
+            target,
             require,
             format,
         } => {
-            let approved = Lock::read(&lock.path)?;
-            let new = current(&input)?;
-            if check_required(&new, &require) {
+            let path = target.lock_path();
+            let committed = Lock::read(&path)?;
+            let now = current(&target.root, &rules)?;
+            if failed(&now, &require) {
                 return Ok(ExitCode::from(2));
             }
-            let report = diff::compare(&approved, &new);
-            output(&report, format.format);
-            if report.changes.is_empty() {
-                if format.format == OutputFormat::Text {
-                    outln!("{} matches the current configuration", lock.path.display());
+            let r = diff::compare(&committed, &now);
+            report(&r, format.format);
+            let text = format.format == OutputFormat::Text;
+            if r.changes.is_empty() && !r.rules_changed {
+                if text {
+                    out(&format!("{} matches the project\n", path.display()));
                 }
                 Ok(ExitCode::SUCCESS)
             } else {
-                if format.format == OutputFormat::Text {
-                    outln!(
-                        "\n{} does not match. Review the changes, then run `agent-lock generate` and commit the lockfile.",
-                        lock.path.display()
-                    );
+                if text {
+                    out(&format!(
+                        "\n{} does not match the project. Review the changes, run `agent-lock generate` and commit ai.lock.\n",
+                        path.display()
+                    ));
                 }
                 Ok(ExitCode::from(1))
             }
         }
         Command::Diff {
             locks,
-            manifest,
-            lock,
-            root,
+            target,
             format,
         } => {
-            let report = if let [old, new] = locks.as_slice() {
+            let r = if let [old, new] = locks.as_slice() {
                 diff::compare(&Lock::read(old)?, &Lock::read(new)?)
-            } else if manifest.is_empty() {
-                return Err(agent_lock::Error::invalid(
-                    "diff",
-                    "give two lockfiles (OLD NEW) or --manifest",
-                ));
             } else {
-                let lock = lock.unwrap_or_else(|| PathBuf::from(DEFAULT_LOCK_PATH));
-                let input = Input { manifest, root };
-                diff::compare(&Lock::read(&lock)?, &current(&input)?)
+                diff::compare(
+                    &Lock::read(&target.lock_path())?,
+                    &current(&target.root, &rules)?,
+                )
             };
-            output(&report, format.format);
-            if format.format == OutputFormat::Text && report.changes.is_empty() {
-                outln!("no differences");
+            report(&r, format.format);
+            if format.format == OutputFormat::Text && r.changes.is_empty() && !r.rules_changed {
+                out("no differences\n");
             }
             Ok(ExitCode::SUCCESS)
         }
         Command::Audit {
-            lock,
+            target,
             require,
             format,
         } => {
-            let l = Lock::read(&lock.path)?;
-            let entries = audit::audit(&l);
+            let lock = Lock::read(&target.lock_path())?;
+            let a = audit::audit(&lock);
             match format.format {
-                OutputFormat::Text => out(&render::audit(&entries)),
-                OutputFormat::Json => print_json(&entries),
+                OutputFormat::Text => out(&audit::render(&a)),
+                OutputFormat::Json => out(&json(&a)),
             }
-            Ok(if check_required(&l, &require) {
+            Ok(if failed(&lock, &require) {
                 ExitCode::from(2)
             } else {
                 ExitCode::SUCCESS
             })
         }
-        Command::Schema { document } => {
-            print_json(&match document {
-                Document::Manifest => agent_lock::manifest_schema(),
-                Document::Lock => agent_lock::lock_schema(),
-            });
+        Command::Export { target, output } => {
+            let lock = Lock::read(&target.lock_path())?;
+            let bom = json(&cyclonedx::export(&lock));
+            match output {
+                Some(path) => {
+                    write_atomic(&path, bom.as_bytes())?;
+                }
+                None => out(&bom),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Rules => {
+            out(&rules_listing(&rules));
             Ok(ExitCode::SUCCESS)
         }
     }
 }
 
-fn output(report: &Report, format: OutputFormat) {
-    match format {
-        OutputFormat::Text => out(&render::report(report)),
-        OutputFormat::Json => print_json(report),
+fn rules_listing(rules: &RuleSet) -> String {
+    let mut s = String::new();
+    for p in &rules.packages {
+        let kind = serde_json::to_value(p.kind).expect("kind serializes");
+        let eco = if p.ecosystem == Ecosystem::Pypi {
+            "python"
+        } else {
+            "ts/js"
+        };
+        let _ = writeln!(
+            s,
+            "{eco:<7} {:<13} {:<34} {}",
+            kind.as_str().unwrap_or_default(),
+            p.id,
+            p.name
+        );
     }
+    let mut providers: Vec<&str> = rules.models.iter().map(|m| m.provider.as_str()).collect();
+    providers.dedup();
+    let _ = writeln!(s, "\nModel id families: {}", providers.join(", "));
+    let guardrails: Vec<&str> = rules.guardrails.iter().map(|g| g.name.as_str()).collect();
+    let _ = writeln!(s, "Guardrail usages: {}", guardrails.join(", "));
+    s
 }

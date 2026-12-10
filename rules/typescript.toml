@@ -1,0 +1,28 @@
+# TypeScript/JavaScript frameworks, provider SDKs, gateways, guardrail and MCP libraries, tools and MCP in code.
+# Every rule carries examples; `cargo test` checks them. See docs/rules.md.
+
+[[package]]
+id = "vercel-ai-sdk"
+name = "Vercel AI SDK"
+kind = "framework"
+ecosystem = "npm"
+packages = ["ai"]
+imports = ['''(?:from\s+|require\(\s*|import\(\s*)["']ai["']''']
+examples = ["import { generateText } from 'ai';", "const ai = require(\"ai\")"]
+counter_examples = ["import x from 'ai-thing'"]
+
+[[package]]
+id = "anthropic-sdk-js"
+name = "Anthropic TypeScript SDK"
+kind = "provider-sdk"
+ecosystem = "npm"
+provider = "anthropic"
+packages = ["@anthropic-ai/sdk"]
+imports = ['''(?:from\s+|require\(\s*|import\(\s*)["']@anthropic-ai/sdk(?:/[^"']*)?["']''']
+examples = ["import Anthropic from '@anthropic-ai/sdk';"]
+
+[[tool]]
+id = "ai-sdk-tool"
+language = "typescript"
+pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\btool\s*\('''
+examples = ["crear_ticket: tool({", "const search = tool({"]

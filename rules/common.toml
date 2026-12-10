@@ -1,0 +1,303 @@
+# Cross-language rules: runtime model references, settings, environment variable names,
+# endpoint hosts and AI files. Settings are only collected in files that use an AI library
+# or contain a model id, so `temperature` in unrelated code is not recorded.
+
+# --- Models chosen at runtime (group `source` names the variable) ---
+
+[[dynamic_model]]
+id = "model-from-env"
+language = "any"
+pattern = '''(?i)\b(?:model|model_id|modelId|model_name|modelName|llm_model|deployment(?:_name)?)\s*[:=]\s*(?:os\.environ(?:\.get)?\s*[\[(]\s*|os\.getenv\(\s*|process\.env\[\s*)["'](?P<source>[A-Za-z_][A-Za-z0-9_]*)["']'''
+examples = ["model=os.environ['OPENAI_MODEL']", "model = os.getenv(\"LLM_MODEL\", \"gpt-4o\")"]
+counter_examples = ["model = 'gpt-4o'"]
+
+[[dynamic_model]]
+id = "model-from-process-env"
+language = "typescript"
+pattern = '''\b(?:model|modelId|modelName|deployment)\s*[:=]\s*process\.env\.(?P<source>[A-Za-z_][A-Za-z0-9_]*)'''
+examples = ["model: process.env.MODEL_ID"]
+
+# --- Inference parameters (group `value`) ---
+
+[[setting]]
+kind = "parameter"
+name = "temperature"
+language = "any"
+pattern = '''\btemperature["']?\s*[:=]\s*(?P<value>-?\d+(?:\.\d+)?)\b'''
+examples = ["temperature=0", "temperature: 0.2", "\"temperature\": 1"]
+
+[[setting]]
+kind = "parameter"
+name = "top_p"
+language = "any"
+pattern = '''\b(?:top_p|topP)["']?\s*[:=]\s*(?P<value>\d+(?:\.\d+)?)\b'''
+examples = ["top_p=0.9", "topP: 1"]
+
+[[setting]]
+kind = "parameter"
+name = "max_tokens"
+language = "any"
+pattern = '''\b(?:max_tokens|maxTokens|max_output_tokens|maxOutputTokens|max_completion_tokens|maxCompletionTokens|max_new_tokens)["']?\s*[:=]\s*(?P<value>\d+)\b'''
+examples = ["max_tokens=1024", "maxOutputTokens: 512"]
+
+[[setting]]
+kind = "parameter"
+name = "seed"
+language = "any"
+pattern = '''\bseed["']?\s*[:=]\s*(?P<value>\d+)\b'''
+examples = ["seed=42"]
+
+[[setting]]
+kind = "parameter"
+name = "reasoning_effort"
+language = "any"
+pattern = '''\b(?:reasoning_effort|reasoningEffort|effort)["']?\s*[:=]\s*["'](?P<value>minimal|low|medium|high|xhigh|max)["']'''
+examples = ["reasoning_effort='high'", "reasoningEffort: \"low\""]
+
+[[setting]]
+kind = "parameter"
+name = "thinking_budget"
+language = "any"
+pattern = '''\b(?:budget_tokens|budgetTokens|thinking_budget|thinkingBudget)["']?\s*[:=]\s*(?P<value>\d+)\b'''
+examples = ["budget_tokens=2048", "thinkingBudget: 1024"]
+
+# --- Endpoints, regions, API versions and headers ---
+
+[[setting]]
+kind = "endpoint"
+name = "base_url"
+language = "any"
+pattern = '''\b(?:base_url|baseURL|baseUrl|api_base|azure_endpoint|endpoint|endpoint_url|host)["']?\s*[:=]\s*["'](?P<value>https?://[^"'\s]+)["']'''
+examples = ["base_url='https://api.deepseek.com/v1'", "baseURL: \"http://localhost:11434/v1\""]
+
+[[setting]]
+kind = "region"
+name = "region"
+language = "any"
+pattern = '''\b(?:region_name|region|aws_region|location)["']?\s*[:=]\s*["'](?P<value>(?:us|eu|ap|ca|sa|me|af|il|mx)(?:-gov)?-[a-z]+-\d|[a-z]+-[a-z]+\d)["']'''
+examples = ["region_name='eu-west-1'", "location: \"europe-west4\""]
+
+[[setting]]
+kind = "api-version"
+name = "api_version"
+language = "any"
+pattern = '''\b(?:api_version|apiVersion|api-version|OPENAI_API_VERSION)["']?\s*[:=]\s*["'](?P<value>\d{4}-\d{2}-\d{2}(?:-preview)?|v\d+(?:beta\d*|alpha\d*)?)["']'''
+examples = ["api_version='2024-10-21'", "apiVersion: \"2025-04-01-preview\""]
+
+[[setting]]
+kind = "header"
+name = "anthropic-beta"
+language = "any"
+pattern = '''["']anthropic-beta["']\s*:\s*["'](?P<value>[^"']+)["']'''
+examples = ["{'anthropic-beta': 'prompt-caching-2024-07-31'}"]
+
+[[setting]]
+kind = "header"
+name = "anthropic-version"
+language = "any"
+pattern = '''["']anthropic-version["']\s*:\s*["'](?P<value>[^"']+)["']'''
+examples = ["\"anthropic-version\": \"2023-06-01\""]
+
+[[setting]]
+kind = "header"
+name = "openai-beta"
+language = "any"
+pattern = '''["']OpenAI-Beta["']\s*:\s*["'](?P<value>[^"']+)["']'''
+examples = ["'OpenAI-Beta': 'assistants=v2'"]
+
+[[setting]]
+kind = "header"
+name = "betas"
+language = "any"
+pattern = '''\bbetas\s*[:=]\s*\[\s*["'](?P<value>[^"']+)["']'''
+examples = ["betas=[\"context-1m-2025-08-07\"]"]
+
+# --- Environment variable names that reveal providers (values are never read) ---
+
+[[env]]
+provider = "openai"
+pattern = '^OPENAI_[A-Z0-9_]+$'
+examples = ["OPENAI_API_KEY", "OPENAI_BASE_URL"]
+
+[[env]]
+provider = "azure-openai"
+pattern = '^AZURE_OPENAI_[A-Z0-9_]+$'
+examples = ["AZURE_OPENAI_ENDPOINT"]
+
+[[env]]
+provider = "anthropic"
+pattern = '^ANTHROPIC_[A-Z0-9_]+$'
+examples = ["ANTHROPIC_API_KEY"]
+
+[[env]]
+provider = "bedrock"
+pattern = '^(?:AWS_BEDROCK_[A-Z0-9_]+|AWS_BEARER_TOKEN_BEDROCK|BEDROCK_[A-Z0-9_]+)$'
+examples = ["AWS_BEARER_TOKEN_BEDROCK", "BEDROCK_MODEL_ID"]
+counter_examples = ["AWS_REGION"]
+
+[[env]]
+provider = "google"
+pattern = '^(?:GOOGLE_API_KEY|GEMINI_[A-Z0-9_]+|GOOGLE_GENAI_[A-Z0-9_]+|VERTEXAI_[A-Z0-9_]+|GOOGLE_CLOUD_PROJECT)$'
+examples = ["GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"]
+
+[[env]]
+provider = "mistral"
+pattern = '^MISTRAL_[A-Z0-9_]+$'
+examples = ["MISTRAL_API_KEY"]
+
+[[env]]
+provider = "cohere"
+pattern = '^(?:COHERE|CO)_API_KEY$'
+examples = ["COHERE_API_KEY", "CO_API_KEY"]
+
+[[env]]
+provider = "groq"
+pattern = '^GROQ_[A-Z0-9_]+$'
+examples = ["GROQ_API_KEY"]
+
+[[env]]
+provider = "xai"
+pattern = '^XAI_[A-Z0-9_]+$'
+examples = ["XAI_API_KEY"]
+
+[[env]]
+provider = "deepseek"
+pattern = '^DEEPSEEK_[A-Z0-9_]+$'
+examples = ["DEEPSEEK_API_KEY"]
+
+[[env]]
+provider = "together"
+pattern = '^TOGETHER_[A-Z0-9_]+$'
+examples = ["TOGETHER_API_KEY"]
+
+[[env]]
+provider = "fireworks"
+pattern = '^FIREWORKS_[A-Z0-9_]+$'
+examples = ["FIREWORKS_API_KEY"]
+
+[[env]]
+provider = "openrouter"
+pattern = '^OPENROUTER_[A-Z0-9_]+$'
+examples = ["OPENROUTER_API_KEY"]
+
+[[env]]
+provider = "huggingface"
+pattern = '^(?:HF_TOKEN|HUGGINGFACE_[A-Z0-9_]+|HUGGING_FACE_HUB_TOKEN|HF_API_TOKEN)$'
+examples = ["HF_TOKEN"]
+
+[[env]]
+provider = "ollama"
+pattern = '^OLLAMA_[A-Z0-9_]+$'
+examples = ["OLLAMA_HOST"]
+
+[[env]]
+provider = "perplexity"
+pattern = '^(?:PERPLEXITY|PPLX)_[A-Z0-9_]+$'
+examples = ["PERPLEXITY_API_KEY"]
+
+[[env]]
+provider = "litellm"
+pattern = '^LITELLM_[A-Z0-9_]+$'
+examples = ["LITELLM_MASTER_KEY"]
+
+# --- Endpoint hosts -> provider ---
+
+[[host]]
+provider = "openai"
+pattern = '^api\.openai\.com$'
+examples = ["api.openai.com"]
+
+[[host]]
+provider = "azure-openai"
+pattern = '\.(?:openai\.azure\.com|cognitiveservices\.azure\.com|services\.ai\.azure\.com)$'
+examples = ["myres.openai.azure.com"]
+
+[[host]]
+provider = "anthropic"
+pattern = '^api\.anthropic\.com$'
+examples = ["api.anthropic.com"]
+
+[[host]]
+provider = "bedrock"
+pattern = '^bedrock(?:-runtime|-agent-runtime)?(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com$'
+examples = ["bedrock-runtime.eu-west-1.amazonaws.com"]
+
+[[host]]
+provider = "google"
+pattern = '(?:^generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com)$'
+examples = ["generativelanguage.googleapis.com", "europe-west4-aiplatform.googleapis.com"]
+
+[[host]]
+provider = "deepseek"
+pattern = '^api\.deepseek\.com$'
+examples = ["api.deepseek.com"]
+
+[[host]]
+provider = "xai"
+pattern = '^api\.x\.ai$'
+examples = ["api.x.ai"]
+
+[[host]]
+provider = "groq"
+pattern = '^api\.groq\.com$'
+examples = ["api.groq.com"]
+
+[[host]]
+provider = "together"
+pattern = '^api\.together\.(?:xyz|ai)$'
+examples = ["api.together.xyz"]
+
+[[host]]
+provider = "fireworks"
+pattern = '^api\.fireworks\.ai$'
+examples = ["api.fireworks.ai"]
+
+[[host]]
+provider = "openrouter"
+pattern = '^openrouter\.ai$'
+examples = ["openrouter.ai"]
+
+[[host]]
+provider = "mistral"
+pattern = '^api\.mistral\.ai$'
+examples = ["api.mistral.ai"]
+
+[[host]]
+provider = "ollama"
+pattern = '^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|ollama)$'
+examples = ["localhost"]
+
+# --- AI files: hashed, never stored. First matching glob wins. ---
+
+[[file]]
+kind = "mcp-config"
+globs = ["**/.mcp.json", "**/mcp.json", "**/.cursor/mcp.json", "**/.vscode/mcp.json", "**/claude_desktop_config.json", "**/.gemini/settings.json", "**/.windsurf/mcp_config.json", "**/mcp_config.json", "**/.roo/mcp.json", "**/.kiro/settings/mcp.json"]
+
+[[file]]
+kind = "skill"
+directory = true
+globs = ["**/SKILL.md"]
+
+[[file]]
+kind = "agent-instructions"
+globs = ["**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md", "**/.cursorrules", "**/.windsurfrules", "**/.clinerules", "**/.cursor/rules/**", "**/.github/copilot-instructions.md", "**/.github/instructions/*.instructions.md", "**/.kiro/steering/*.md"]
+
+[[file]]
+kind = "subagent"
+globs = ["**/.claude/agents/*.md", "**/.github/agents/*.md"]
+
+[[file]]
+kind = "command"
+globs = ["**/.claude/commands/**/*.md", "**/.github/prompts/*.prompt.md"]
+
+[[file]]
+kind = "prompt"
+globs = ["**/*.prompt", "**/*.prompty", "**/*.prompt.yml", "**/*.prompt.yaml", "**/prompts/**/*.md", "**/prompts/**/*.txt", "**/prompts/**/*.j2", "**/prompts/**/*.jinja", "**/prompts/**/*.jinja2", "**/prompts/**/*.yaml", "**/prompts/**/*.yml", "**/prompts/**/*.mustache", "**/prompts/**/*.hbs"]
+
+[[file]]
+kind = "agent-config"
+globs = ["**/langgraph.json", "**/crewai/config/*.yaml", "**/config/agents.yaml", "**/config/tasks.yaml", "**/promptfooconfig.yaml", "**/promptfooconfig.yml", "**/.claude/settings.json"]
+
+[[file]]
+kind = "guardrail-config"
+globs = ["**/*.co", "**/rails/config.yml", "**/guardrails/**/*.yml", "**/guardrails/**/*.yaml", "**/*.rail"]

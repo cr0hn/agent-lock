@@ -1,208 +1,191 @@
-//! Coverage report and evidence requirements.
+//! Coverage report of a lock and the `--require` policies.
+
+use std::fmt::Write as _;
 
 use serde::Serialize;
 
-use crate::lock::Lock;
-use crate::manifest::Component;
+use crate::lock::{Lock, ModelStatus};
 
-/// How an entry is pinned.
+/// A policy a build can require.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
-pub enum Coverage {
-    /// The lock holds a digest or the full normalized content.
-    Content,
-    /// The lock holds a reference (identifier, URL, version) whose target it cannot check.
-    Reference,
-    /// Nothing was captured.
-    Unresolved,
+pub enum Requirement {
+    /// Every model reference is a pinned snapshot (no aliases, nothing chosen at runtime).
+    PinnedModels,
+    /// Every MCP server launched from a package fixes its version.
+    PinnedMcp,
+    /// Every component has a version resolved by a lockfile.
+    ResolvedVersions,
+    /// At least one guardrail is detected.
+    Guardrails,
 }
 
-/// One audited entry.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Entry {
-    /// Agent id.
-    pub agent: String,
-    /// Component.
-    pub component: Component,
-    /// Item id, absent for the model and for whole components.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item: Option<String>,
-    /// Coverage.
-    pub coverage: Coverage,
-    /// Declared by the project (guardrails, permissions), not observed.
-    pub declared: bool,
-    /// Short explanation.
-    pub detail: String,
+/// Coverage summary.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Audit {
+    /// Components by kind and how many have a resolved version.
+    pub components: usize,
+    /// Components without a version from a lockfile.
+    pub unresolved_components: Vec<String>,
+    /// Pinned model ids.
+    pub pinned_models: Vec<String>,
+    /// Alias model ids.
+    pub alias_models: Vec<String>,
+    /// Models chosen at runtime.
+    pub dynamic_models: Vec<String>,
+    /// Guardrails (libraries and usages).
+    pub guardrails: Vec<String>,
+    /// MCP servers whose package version is pinned.
+    pub pinned_mcp: Vec<String>,
+    /// MCP servers launched from a package without a version.
+    pub unpinned_mcp: Vec<String>,
+    /// Remote MCP servers (URL): the lock records the URL, not what it serves.
+    pub remote_mcp: Vec<String>,
+    /// Tools found.
+    pub tools: usize,
+    /// Inline prompts hashed.
+    pub prompts: usize,
+    /// AI files hashed.
+    pub files: usize,
+    /// Settings recorded.
+    pub settings: usize,
+    /// Provider env var names.
+    pub env: usize,
 }
 
-/// Lists every entry of the lock with its coverage.
+/// Builds the coverage summary.
 #[must_use]
-#[allow(clippy::too_many_lines)] // one flat block per component reads better than seven helpers
-pub fn audit(lock: &Lock) -> Vec<Entry> {
+pub fn audit(lock: &Lock) -> Audit {
+    let mut a = Audit {
+        components: lock.components.len(),
+        tools: lock.tools.len(),
+        prompts: lock.prompts.len(),
+        files: lock.files.len(),
+        settings: lock.settings.len(),
+        env: lock.env.len(),
+        ..Audit::default()
+    };
+    for c in &lock.components {
+        if c.resolved.is_empty() {
+            a.unresolved_components
+                .push(format!("{} ({})", c.name, c.id));
+        }
+        if c.kind == crate::rules::Kind::Guardrail {
+            a.guardrails.push(c.name.clone());
+        }
+    }
+    for m in &lock.models {
+        let label = format!("{} {}", m.provider, m.id);
+        match m.status {
+            ModelStatus::Pinned => a.pinned_models.push(label),
+            ModelStatus::Alias => a.alias_models.push(label),
+            ModelStatus::Dynamic => a.dynamic_models.push(label),
+        }
+    }
+    for g in &lock.guardrails {
+        let mut s = g.name.clone();
+        if let Some(i) = &g.identifier {
+            let _ = write!(s, " {i}");
+        }
+        if let Some(v) = &g.version {
+            let _ = write!(s, " version {v}");
+        }
+        a.guardrails.push(s);
+    }
+    for m in &lock.mcp {
+        let label = format!("{} ({})", m.name, m.file);
+        match (&m.package, &m.version, &m.url) {
+            (Some(_), Some(v), _) if v != "latest" => a.pinned_mcp.push(label),
+            (None, _, Some(_)) => a.remote_mcp.push(label),
+            _ => a.unpinned_mcp.push(label),
+        }
+    }
+    a
+}
+
+/// Checks the requirements; one message per failure.
+#[must_use]
+pub fn check(lock: &Lock, required: &[Requirement]) -> Vec<String> {
+    let a = audit(lock);
     let mut out = Vec::new();
-    for (agent, a) in &lock.agents {
-        let mut push = |component, item: Option<&str>, coverage, detail: String| {
-            out.push(Entry {
-                agent: agent.clone(),
-                component,
-                item: item.map(str::to_owned),
-                coverage,
-                declared: matches!(component, Component::Guardrails | Component::Permissions),
-                detail,
-            });
-        };
-        for (c, reason) in &a.unresolved {
-            push(*c, None, Coverage::Unresolved, reason.clone());
-        }
-        if let Some(m) = &a.model {
-            let kind = if m.mutable {
-                "mutable alias"
-            } else {
-                "pinned identifier"
-            };
-            push(
-                Component::Model,
-                None,
-                Coverage::Reference,
-                format!(
-                    "{}/{} ({kind}; does not prove which weights serve it)",
-                    m.provider, m.id
-                ),
-            );
-        }
-        for p in a.prompts.iter().flatten() {
-            match &p.unresolved {
-                Some(r) => push(
-                    Component::Prompts,
-                    Some(&p.id),
-                    Coverage::Unresolved,
-                    r.clone(),
-                ),
-                None => push(
-                    Component::Prompts,
-                    Some(&p.id),
-                    Coverage::Content,
-                    format!("sha256{}", if p.template { " of template" } else { "" }),
-                ),
+    for r in required {
+        match r {
+            Requirement::PinnedModels => {
+                for m in a.alias_models.iter().chain(&a.dynamic_models) {
+                    out.push(format!("model not pinned: {m}"));
+                }
             }
-        }
-        for s in a.skills.iter().flatten() {
-            let (cov, detail) = match (&s.unresolved, &s.sha256, &s.files, &s.source) {
-                (Some(r), ..) => (Coverage::Unresolved, r.clone()),
-                (None, Some(_), Some(f), _) => (
-                    Coverage::Content,
-                    format!("fingerprint of {} file(s)", f.len()),
-                ),
-                (None, Some(_), None, _) => (Coverage::Content, "supplied fingerprint".to_owned()),
-                (None, None, _, Some(src)) => (Coverage::Reference, format!("source {src}")),
-                (None, None, _, None) => (Coverage::Unresolved, "no evidence".to_owned()),
-            };
-            push(Component::Skills, Some(&s.id), cov, detail);
-        }
-        for t in a.tools.iter().flatten() {
-            match &t.unresolved {
-                Some(r) => push(
-                    Component::Tools,
-                    Some(&t.id),
-                    Coverage::Unresolved,
-                    r.clone(),
-                ),
-                None => push(
-                    Component::Tools,
-                    Some(&t.id),
-                    Coverage::Content,
-                    if t.output_schema.is_some() {
-                        "input and output schema"
-                    } else {
-                        "input schema"
-                    }
-                    .to_owned(),
-                ),
+            Requirement::PinnedMcp => {
+                for m in &a.unpinned_mcp {
+                    out.push(format!("MCP server without pinned version: {m}"));
+                }
             }
-        }
-        for m in a.mcp.iter().flatten() {
-            match &m.catalog {
-                Some(c) => push(
-                    Component::Mcp,
-                    Some(&m.id),
-                    Coverage::Content,
-                    format!(
-                        "{} {}; catalog snapshot with {} tool(s), not checked against the live server",
-                        m.connection.transport,
-                        m.connection.server,
-                        c.tools.len()
-                    ),
-                ),
-                None => push(
-                    Component::Mcp,
-                    Some(&m.id),
-                    Coverage::Reference,
-                    format!(
-                        "{} {}; connection only, no catalog snapshot",
-                        m.connection.transport, m.connection.server
-                    ),
-                ),
+            Requirement::ResolvedVersions => {
+                for c in &a.unresolved_components {
+                    out.push(format!("component without a version in any lockfile: {c}"));
+                }
             }
-        }
-        for (c, list) in [
-            (Component::Guardrails, &a.guardrails),
-            (Component::Permissions, &a.permissions),
-        ] {
-            for d in list.iter().flatten() {
-                let (cov, detail) = match (&d.unresolved, &d.sha256) {
-                    (Some(r), _) => (Coverage::Unresolved, r.clone()),
-                    (None, Some(_)) => {
-                        (Coverage::Content, "declared; definition hashed".to_owned())
-                    }
-                    (None, None) => (
-                        Coverage::Reference,
-                        format!(
-                            "declared{}",
-                            d.version
-                                .as_ref()
-                                .map(|v| format!(" version {v}"))
-                                .unwrap_or_default()
-                        ),
-                    ),
-                };
-                push(c, Some(&d.id), cov, detail);
+            Requirement::Guardrails => {
+                if a.guardrails.is_empty() {
+                    out.push("no guardrail detected".to_owned());
+                }
             }
         }
     }
-    out.sort_by(|a, b| (&a.agent, a.component, &a.item).cmp(&(&b.agent, b.component, &b.item)));
     out
 }
 
-/// Checks that the selected components carry complete evidence. Returns one message per gap.
-///
-/// Complete means: nothing unresolved; the model is not a mutable alias; every skill
-/// has a fingerprint; every MCP connection has a catalog snapshot.
+/// Renders the audit for the terminal.
 #[must_use]
-pub fn missing_evidence(lock: &Lock, required: &[Component]) -> Vec<String> {
-    audit(lock)
-        .into_iter()
-        .filter(|e| required.contains(&e.component))
-        .filter_map(|e| {
-            let gap = match (e.coverage, e.component) {
-                (Coverage::Unresolved, _) => "unresolved",
-                (Coverage::Reference, Component::Model)
-                    if lock.agents[&e.agent]
-                        .model
-                        .as_ref()
-                        .is_some_and(|m| m.mutable) =>
-                {
-                    "mutable model alias"
-                }
-                (Coverage::Reference, Component::Skills) => "skill without fingerprint",
-                (Coverage::Reference, Component::Mcp) => "MCP connection without catalog snapshot",
-                _ => return None,
-            };
-            let item = e.item.map(|i| format!(" `{i}`")).unwrap_or_default();
-            Some(format!(
-                "agent `{}`, {}{item}: {gap} ({})",
-                e.agent, e.component, e.detail
-            ))
-        })
-        .collect()
+pub fn render(a: &Audit) -> String {
+    let mut s = String::new();
+    let list = |s: &mut String, title: &str, items: &[String]| {
+        let _ = writeln!(s, "{title}: {}", items.len());
+        for i in items {
+            let _ = writeln!(s, "  {i}");
+        }
+    };
+    let _ = writeln!(
+        s,
+        "Components: {} ({} without a locked version)",
+        a.components,
+        a.unresolved_components.len()
+    );
+    for c in &a.unresolved_components {
+        let _ = writeln!(s, "  no locked version: {c}");
+    }
+    list(&mut s, "Pinned models", &a.pinned_models);
+    list(
+        &mut s,
+        "Alias models (the provider can change what they serve)",
+        &a.alias_models,
+    );
+    list(
+        &mut s,
+        "Models chosen at runtime (not captured)",
+        &a.dynamic_models,
+    );
+    list(&mut s, "Guardrails", &a.guardrails);
+    list(&mut s, "MCP servers with pinned version", &a.pinned_mcp);
+    list(
+        &mut s,
+        "MCP servers without pinned version",
+        &a.unpinned_mcp,
+    );
+    list(
+        &mut s,
+        "Remote MCP servers (URL recorded, served tools not verified)",
+        &a.remote_mcp,
+    );
+    let _ = writeln!(
+        s,
+        "Tools: {}, inline prompts: {}, AI files: {}, settings: {}, provider env vars: {}",
+        a.tools, a.prompts, a.files, a.settings, a.env
+    );
+    s.push_str(
+        "\nThe lock records what the code shows. A model id does not prove which weights serve it, \
+a declared guardrail does not prove it runs, and values chosen at runtime are not captured.\n",
+    );
+    s
 }

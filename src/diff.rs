@@ -1,408 +1,301 @@
-//! Semantic diff between two locks, by agent, component, item and field.
+//! Semantic diff between two locks: what was added, removed or changed, item by item.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::lock::{AgentLock, Lock};
-use crate::manifest::Component;
-use crate::schema::{self, compact};
+use crate::lock::Lock;
 
 /// Kind of change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum ChangeKind {
-    /// Present only in the new side.
+    /// Only in the new lock.
     Added,
-    /// Present only in the old side.
+    /// Only in the old lock.
     Removed,
-    /// Present in both with different values.
+    /// In both, with different fields.
     Changed,
 }
 
 /// One difference.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
-    /// Agent id.
-    pub agent: String,
-    /// Component, absent when the whole agent was added or removed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub component: Option<Component>,
-    /// Item id inside the component (tool name, prompt id...).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item: Option<String>,
-    /// Field inside the item (`input_schema`, `version`, `catalog.tools.x.description`...).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub field: Option<String>,
-    /// Kind of change.
-    pub kind: ChangeKind,
-    /// Human explanation.
-    pub message: String,
-}
-
-/// Something a reviewer must know that is not a difference.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Note {
-    /// Agent id.
-    pub agent: String,
-    /// Component.
-    pub component: Component,
-    /// Item id.
+    /// Section (`component`, `model`, `guardrail`...).
+    pub section: String,
+    /// Item key within the section.
     pub item: String,
-    /// Explanation.
+    /// Kind.
+    pub kind: ChangeKind,
+    /// Explanation (`version: "2" -> "3"`, `prioridad changed from optional to required`).
     pub message: String,
 }
 
-/// Result of comparing two locks.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+/// Result of a comparison.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
-    /// Differences, in agent, component and item order.
+    /// The detection rules differ (a different agent-lock version produced one of the locks).
+    pub rules_changed: bool,
+    /// Differences.
     pub changes: Vec<Change>,
-    /// Notes about the new side.
-    pub notes: Vec<Note>,
 }
 
-/// Note text for an MCP connection without catalog snapshot.
-pub const MCP_NO_SNAPSHOT: &str =
-    "no catalog snapshot supplied; the remote catalog was not verified in this run";
+/// Fields that identify an item in each section; the rest are compared.
+const SECTIONS: &[(&str, &[&str])] = &[
+    ("component", &["ecosystem", "id"]),
+    ("model", &["provider", "id", "via"]),
+    ("guardrail", &["id", "identifier"]),
+    ("setting", &["kind", "name", "files"]),
+    ("env", &["name"]),
+    ("tool", &["file", "name"]),
+    ("mcp", &["file", "name"]),
+    ("prompt", &["file", "rule"]),
+    ("file", &["path"]),
+];
 
-/// Compares `old` (approved) with `new` (current or proposed).
+fn items(lock: &Lock, section: &str) -> Vec<Map<String, Value>> {
+    let v = serde_json::to_value(lock).expect("lock serializes");
+    v.get(section)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i.as_object().cloned())
+        .collect()
+}
+
+fn label(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(label).collect::<Vec<_>>().join(","),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn key_of(item: &Map<String, Value>, keys: &[&str]) -> String {
+    keys.iter()
+        .filter_map(|k| item.get(*k).map(label))
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Compares `old` (committed) with `new` (current or proposed).
 #[must_use]
 pub fn compare(old: &Lock, new: &Lock) -> Report {
-    let mut r = Report::default();
-    let ids: BTreeSet<&String> = old.agents.keys().chain(new.agents.keys()).collect();
-    for id in ids {
-        match (old.agents.get(id), new.agents.get(id)) {
-            (Some(a), Some(b)) => agent(&mut r, id, a, b),
-            (None, Some(_)) => r.changes.push(whole(id, ChangeKind::Added, "agent added")),
-            (Some(_), None) => r
-                .changes
-                .push(whole(id, ChangeKind::Removed, "agent removed")),
-            (None, None) => unreachable!("id comes from one of the maps"),
-        }
-    }
-    r.notes = notes(new);
-    r
-}
-
-/// Notes for one lock: MCP connections without catalog snapshot.
-#[must_use]
-pub fn notes(lock: &Lock) -> Vec<Note> {
-    let mut out = Vec::new();
-    for (id, a) in &lock.agents {
-        for m in a.mcp.iter().flatten() {
-            if m.catalog.is_none() {
-                out.push(Note {
-                    agent: id.clone(),
-                    component: Component::Mcp,
-                    item: m.id.clone(),
-                    message: MCP_NO_SNAPSHOT.to_owned(),
-                });
+    let mut report = Report {
+        rules_changed: old.rules != new.rules,
+        changes: vec![],
+    };
+    for (section, keys) in SECTIONS {
+        // Prompts share a key when a file has several of the same kind: compare as groups.
+        let group = |lock: &Lock| {
+            let mut m: BTreeMap<String, Vec<Map<String, Value>>> = BTreeMap::new();
+            for i in items(lock, section) {
+                m.entry(key_of(&i, keys)).or_default().push(i);
             }
-        }
-    }
-    out
-}
-
-fn whole(agent: &str, kind: ChangeKind, message: &str) -> Change {
-    Change {
-        agent: agent.to_owned(),
-        component: None,
-        item: None,
-        field: None,
-        kind,
-        message: message.to_owned(),
-    }
-}
-
-fn to_value(a: &AgentLock) -> Map<String, Value> {
-    match serde_json::to_value(a).expect("lock types always serialize") {
-        Value::Object(m) => m,
-        _ => unreachable!("an agent serializes to an object"),
-    }
-}
-
-#[allow(clippy::many_single_char_names)]
-fn agent(r: &mut Report, id: &str, a: &AgentLock, b: &AgentLock) {
-    let (va, vb) = (to_value(a), to_value(b));
-    for c in Component::ALL {
-        let push =
-            |r: &mut Report, item: Option<String>, field: Option<String>, kind, message: String| {
-                r.changes.push(Change {
-                    agent: id.to_owned(),
-                    component: Some(c),
-                    item,
-                    field,
+            m
+        };
+        let (a, b) = (group(old), group(new));
+        let all: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+        for k in all {
+            let push = |report: &mut Report, kind, message: String| {
+                report.changes.push(Change {
+                    section: (*section).to_owned(),
+                    item: k.clone(),
                     kind,
                     message,
                 });
             };
-        let (ua, ub) = (a.unresolved.get(&c), b.unresolved.get(&c));
-        match (ua, ub) {
-            (None, Some(reason)) => {
-                push(
-                    r,
-                    None,
-                    None,
-                    ChangeKind::Removed,
-                    format!("no longer captured ({reason})"),
-                );
-                continue;
-            }
-            (Some(reason), None) => {
-                push(
-                    r,
-                    None,
-                    None,
-                    ChangeKind::Added,
-                    format!("now captured (was unresolved: {reason})"),
-                );
-            }
-            (Some(x), Some(y)) if x != y => {
-                push(
-                    r,
-                    None,
-                    None,
-                    ChangeKind::Changed,
-                    format!("unresolved reason: {x:?} -> {y:?}"),
-                );
-                continue;
-            }
-            (Some(_), Some(_)) => continue,
-            (None, None) => {}
-        }
-        let (old, new) = (va.get(c.as_str()), vb.get(c.as_str()));
-        if c == Component::Model {
-            if let (Some(o), Some(n)) = (old, new) {
-                for f in fields("", o, n) {
-                    push(r, None, Some(f.field), ChangeKind::Changed, f.message);
+            match (a.get(k), b.get(k)) {
+                (Some(x), Some(y)) if x == y => {}
+                (Some(x), Some(y)) if x.len() == 1 && y.len() == 1 => {
+                    for m in fields(&x[0], &y[0], keys) {
+                        push(&mut report, ChangeKind::Changed, m);
+                    }
                 }
+                (Some(x), Some(y)) => push(
+                    &mut report,
+                    ChangeKind::Changed,
+                    format!(
+                        "{} item(s) -> {} item(s), content changed",
+                        x.len(),
+                        y.len()
+                    ),
+                ),
+                (None, Some(y)) => push(&mut report, ChangeKind::Added, summary(&y[0], keys)),
+                (Some(x), None) => push(&mut report, ChangeKind::Removed, summary(&x[0], keys)),
+                (None, None) => {}
             }
+        }
+    }
+    report
+}
+
+fn summary(item: &Map<String, Value>, keys: &[&str]) -> String {
+    let mut parts = Vec::new();
+    for (k, v) in item {
+        if keys.contains(&k.as_str()) || k == "sha256" {
             continue;
         }
-        let empty = Vec::new();
-        let old = old.and_then(Value::as_array).unwrap_or(&empty);
-        let new = new.and_then(Value::as_array).unwrap_or(&empty);
-        for item in items(c, old, new) {
-            let ItemChange { item, kind, fields } = item;
-            if fields.is_empty() {
-                let message = match kind {
-                    ChangeKind::Added => "added",
-                    ChangeKind::Removed => "removed",
-                    ChangeKind::Changed => "changed",
-                };
-                push(r, Some(item.clone()), None, kind, message.to_owned());
-            }
-            for f in fields {
-                push(r, Some(item.clone()), Some(f.field), kind, f.message);
-            }
-        }
+        parts.push(format!("{k}={}", label(v)));
     }
+    parts.join(" ")
 }
 
-struct FieldChange {
-    field: String,
-    message: String,
-}
-
-struct ItemChange {
-    item: String,
-    kind: ChangeKind,
-    fields: Vec<FieldChange>,
-}
-
-fn key(v: &Value) -> String {
-    v.get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
-fn items(c: Component, old: &[Value], new: &[Value]) -> Vec<ItemChange> {
-    let find = |list: &[Value], id: &str| list.iter().find(|v| key(v) == id).cloned();
-    let mut ids: Vec<String> = old.iter().map(key).collect();
-    for k in new.iter().map(key) {
-        if !ids.contains(&k) {
-            ids.push(k);
-        }
-    }
+#[allow(clippy::many_single_char_names)]
+fn fields(old: &Map<String, Value>, new: &Map<String, Value>, keys: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
-    for id in ids {
-        match (find(old, &id), find(new, &id)) {
-            (Some(o), Some(n)) => {
-                let fields = fields("", &o, &n);
-                if !fields.is_empty() {
-                    out.push(ItemChange {
-                        item: id,
-                        kind: ChangeKind::Changed,
-                        fields,
-                    });
-                }
-            }
-            (None, Some(_)) => out.push(ItemChange {
-                item: id,
-                kind: ChangeKind::Added,
-                fields: vec![],
-            }),
-            (Some(_), None) => out.push(ItemChange {
-                item: id,
-                kind: ChangeKind::Removed,
-                fields: vec![],
-            }),
-            (None, None) => {}
+    let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for f in names {
+        if keys.contains(&f.as_str()) {
+            continue;
         }
-    }
-    if c.is_ordered() {
-        let common = |a: &[Value], b: &[Value]| -> Vec<String> {
-            a.iter()
-                .map(key)
-                .filter(|k| b.iter().any(|v| key(v) == *k))
-                .collect()
+        let (a, b) = (old.get(f), new.get(f));
+        if a == b {
+            continue;
+        }
+        if f == "params" {
+            out.extend(params(a, b));
+            continue;
+        }
+        if f == "sha256" {
+            continue; // reported below only when nothing else explains the change
+        }
+        let msg = match (a, b) {
+            (Some(Value::Array(x)), Some(Value::Array(y))) => {
+                let xs: BTreeSet<String> = x.iter().map(label).collect();
+                let ys: BTreeSet<String> = y.iter().map(label).collect();
+                let mut s = format!("{f}:");
+                for gone in xs.difference(&ys) {
+                    let _ = write!(s, " -{gone}");
+                }
+                for new in ys.difference(&xs) {
+                    let _ = write!(s, " +{new}");
+                }
+                s
+            }
+            (Some(x), Some(y)) => format!("{f}: {x} -> {y}"),
+            (None, Some(y)) => format!("{f} added: {y}"),
+            (Some(x), None) => format!("{f} removed (was {x})"),
+            (None, None) => continue,
         };
-        let (oa, na) = (common(old, new), common(new, old));
-        if oa != na {
-            out.push(ItemChange {
-                item: "(order)".to_owned(),
-                kind: ChangeKind::Changed,
-                fields: vec![FieldChange {
-                    field: "order".to_owned(),
-                    message: format!("order changed: [{}] -> [{}]", oa.join(", "), na.join(", ")),
-                }],
-            });
-        }
+        out.push(msg);
+    }
+    if out.is_empty() && old.get("sha256") != new.get("sha256") {
+        out.push("content changed".to_owned());
     }
     out
 }
 
-fn join(prefix: &str, key: &str) -> String {
-    if prefix.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{prefix}.{key}")
-    }
-}
-
-/// Field-level differences with knowledge of schemas, catalogs and skill files.
-fn fields(prefix: &str, old: &Value, new: &Value) -> Vec<FieldChange> {
-    let mut out = Vec::new();
-    let (Value::Object(o), Value::Object(n)) = (old, new) else {
-        if old != new {
-            out.push(FieldChange {
-                field: prefix.to_owned(),
-                message: format!("{}: {} -> {}", label(prefix), compact(old), compact(new)),
-            });
-        }
-        return out;
+/// Explains parameter changes: `x?` means optional.
+#[allow(clippy::many_single_char_names)]
+fn params(a: Option<&Value>, b: Option<&Value>) -> Vec<String> {
+    let parse = |v: Option<&Value>| -> BTreeMap<String, bool> {
+        v.and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|p| match p.strip_suffix('?') {
+                Some(n) => (n.to_owned(), false),
+                None => (p.to_owned(), true),
+            })
+            .collect()
     };
-    let keys: BTreeSet<&String> = o.keys().chain(n.keys()).collect();
-    for k in keys {
-        let path = join(prefix, k);
-        match (o.get(k), n.get(k)) {
-            (Some(a), Some(b)) if a == b => {}
-            (Some(a), Some(b)) if k == "input_schema" || k == "output_schema" => {
-                let side = if k == "input_schema" {
-                    "input"
-                } else {
-                    "output"
-                };
-                for s in schema::diff(a, b) {
-                    out.push(FieldChange {
-                        field: path.clone(),
-                        message: format!("{side}: {}", s.message),
-                    });
-                }
+    let (x, y) = (parse(a), parse(b));
+    let word = |req: bool| if req { "required" } else { "optional" };
+    let mut out = Vec::new();
+    let names: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
+    for n in names {
+        match (x.get(n), y.get(n)) {
+            (Some(r1), Some(r2)) if r1 != r2 => {
+                out.push(format!("`{n}` changed from {} to {}", word(*r1), word(*r2)));
             }
-            (Some(Value::Array(a)), Some(Value::Array(b))) if k == "tools" => {
-                for item in items(Component::Tools, a, b) {
-                    let base = format!("{path}.{}", item.item);
-                    let verb = match item.kind {
-                        ChangeKind::Added => "added to the catalog",
-                        ChangeKind::Removed => "removed from the catalog",
-                        ChangeKind::Changed => "",
-                    };
-                    if item.fields.is_empty() {
-                        out.push(FieldChange {
-                            field: base.clone(),
-                            message: format!("catalog tool `{}` {verb}", item.item),
-                        });
-                    }
-                    for f in item.fields {
-                        out.push(FieldChange {
-                            field: format!("{base}.{}", f.field),
-                            message: format!("catalog tool `{}` {}", item.item, f.message),
-                        });
-                    }
-                }
-            }
-            (Some(Value::Object(_)), Some(Value::Object(_))) => {
-                out.extend(fields(&path, &o[k], &n[k]));
-            }
-            (Some(a), Some(b)) => out.push(FieldChange {
-                message: format!("{}: {} -> {}", label(&path), compact(a), compact(b)),
-                field: path,
-            }),
-            (None, Some(b)) => out.push(FieldChange {
-                message: format!("{} added: {}", label(&path), compact(b)),
-                field: path,
-            }),
-            (Some(a), None) => out.push(FieldChange {
-                message: format!("{} removed (was {})", label(&path), compact(a)),
-                field: path,
-            }),
-            (None, None) => {}
+            (None, Some(r)) => out.push(format!("`{n}` added ({})", word(*r))),
+            (Some(r), None) => out.push(format!("`{n}` removed (was {})", word(*r))),
+            _ => {}
         }
+    }
+    if out.is_empty() {
+        out.push("parameter order changed".to_owned());
     }
     out
 }
 
-fn label(path: &str) -> String {
-    if path.is_empty() {
-        "value".to_owned()
-    } else {
-        path.to_owned()
+/// Renders a report for the terminal.
+#[must_use]
+pub fn render(r: &Report) -> String {
+    let mut s = String::new();
+    if r.rules_changed {
+        s.push_str(
+            "Detection rules changed (different agent-lock version): regenerate to adopt them.\n",
+        );
     }
+    let mut last: Option<(&str, &str)> = None;
+    for c in &r.changes {
+        let marker = match c.kind {
+            ChangeKind::Added => "+",
+            ChangeKind::Removed => "-",
+            ChangeKind::Changed => "~",
+        };
+        let head = (c.section.as_str(), c.item.as_str());
+        if c.kind == ChangeKind::Changed {
+            if last != Some(head) {
+                let _ = writeln!(s, "~ {} {}", c.section, c.item);
+                last = Some(head);
+            }
+            let _ = writeln!(s, "    {}", c.message);
+        } else {
+            let _ = writeln!(s, "{marker} {} {}  {}", c.section, c.item, c.message);
+            last = None;
+        }
+    }
+    s
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    fn lock(v: &Value) -> Lock {
-        Lock::from_slice(v.to_string().as_bytes(), "test").unwrap()
-    }
+    use crate::lock::{Guardrail, Tool};
 
     #[test]
-    fn identical_locks_have_no_changes() {
-        let l = lock(&json!({"lock_version": 1, "agents": {"a": {"tools": []}}}));
-        assert_eq!(compare(&l, &l).changes, []);
-    }
-
-    #[test]
-    fn prompt_reorder_is_reported_but_permission_reorder_cannot_happen() {
-        let a = lock(&json!({"lock_version": 1, "agents": {"a": {"prompts": [
-            {"id": "x", "sha256": "0".repeat(64)}, {"id": "y", "sha256": "1".repeat(64)}]}}}));
-        let b = lock(&json!({"lock_version": 1, "agents": {"a": {"prompts": [
-            {"id": "y", "sha256": "1".repeat(64)}, {"id": "x", "sha256": "0".repeat(64)}]}}}));
-        let r = compare(&a, &b);
-        assert_eq!(r.changes.len(), 1);
-        assert_eq!(r.changes[0].message, "order changed: [x, y] -> [y, x]");
-    }
-
-    #[test]
-    fn mcp_catalog_description_change_is_explained() {
-        let base = |d: &str| {
-            lock(&json!({"lock_version": 1, "agents": {"a": {"mcp": [{
-            "id": "t", "connection": {"transport": "stdio", "server": "x"},
-            "catalog": {"tools": [{"id": "search", "description": d, "input_schema": {}}]}}]}}}))
+    fn tool_param_and_guardrail_version_changes() {
+        let tool = |p: &[&str]| Tool {
+            file: "a.py".into(),
+            name: "crear_ticket".into(),
+            rule: "r".into(),
+            params: p.iter().map(|s| (*s).to_owned()).collect(),
+            sha256: "x".into(),
         };
-        let r = compare(&base("old"), &base("new"));
-        assert_eq!(r.changes.len(), 1);
+        let gr = |v: &str| Guardrail {
+            id: "bedrock-guardrails".into(),
+            name: "B".into(),
+            identifier: Some("gr-1".into()),
+            version: Some(v.into()),
+            files: vec!["a.py".into()],
+        };
+        let old = Lock {
+            tools: vec![tool(&["titulo", "prioridad?"])],
+            guardrails: vec![gr("2")],
+            ..Lock::default()
+        };
+        let new = Lock {
+            tools: vec![tool(&["titulo", "prioridad"])],
+            guardrails: vec![gr("3")],
+            ..Lock::default()
+        };
+        let r = compare(&old, &new);
+        let msgs: Vec<_> = r.changes.iter().map(|c| c.message.as_str()).collect();
         assert_eq!(
-            r.changes[0].message,
-            "catalog tool `search` description: \"old\" -> \"new\""
+            msgs,
+            [
+                "version: \"2\" -> \"3\"",
+                "`prioridad` changed from optional to required"
+            ]
         );
+        assert_eq!(compare(&old, &old).changes, []);
     }
 }
