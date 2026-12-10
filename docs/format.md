@@ -106,11 +106,20 @@ file is hashed with normalized line endings; the fingerprint is the SHA-256 of
 
 ## What is scanned
 
-The root is walked respecting `.gitignore`, `.ignore` and git excludes. Always skipped:
-`.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, tool caches, `site-packages`,
-`target`, `.next`, `.nuxt`, `.turbo`, `.cache`. Test code is skipped unless `generate --include-tests` recorded `include-tests = true` in the lock (`verify` and `diff` follow the lock): directories named
-`test`, `tests`, `__tests__`, `testing`, `fixtures`, `__fixtures__`, `e2e` and `spec`, and
-files `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*` and `*.test-d.ts`. The
-check applies to paths below the scanned root; the root itself is never skipped. Source files: `.py`, `.pyi`, `.ipynb` (code
+The root is walked respecting `.gitignore` and `.ignore`. Git excludes (`.git/info/exclude`)
+and global ignore files are ignored on purpose, so the result does not depend on the machine.
+Always skipped: `.git`, `node_modules`, `.venv`, `__pycache__`, tool caches, `site-packages`,
+`.next`, `.nuxt`, `.turbo`; `venv` only when it contains `pyvenv.cfg`; `target` and `.cache`
+only when they contain `CACHEDIR.TAG`. The fingerprint of a skill directory skips hidden
+entries (names starting with `.`), `site-packages`, `__pycache__`, `node_modules`, files named
+`ai.lock`, and `venv` / `target` with the same markers.
+
+Test code is skipped unless `generate --include-tests` recorded `include-tests = true` in the
+lock (`verify` and `diff` follow the lock). The exclusion applies to source code only: AI files
+(`file_globs`), MCP configs, package manifests and lockfiles, and env example files are always
+read, wherever they are. Test paths are directories named `test`, `tests`, `__tests__`,
+`testing`, `fixtures`, `__fixtures__`, `e2e` and `spec`, and files `test_*.py`, `*_test.py`,
+`conftest.py`, `*.test.*`, `*.spec.*` and `*.test-d.ts`. The check applies to paths below the
+scanned root; the root itself is never skipped. Source files: `.py`, `.pyi`, `.ipynb` (code
 cells), `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts` (not `.min.js` or
 `.d.ts`), up to 2 MiB each (notebooks up to 32 MiB: only code cells are read). Lockfiles up to 64 MiB.

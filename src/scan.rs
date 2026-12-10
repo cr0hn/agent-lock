@@ -60,7 +60,7 @@ const TEST_DIRS: &[&str] = &[
 ];
 
 /// Whether `name` (a directory when `dir`, else a file) is test code, skipped by default.
-/// Only descendants of the scanned root are ever checked: the root itself is never excluded.
+/// Only path components below the scanned root are checked: the root itself is never excluded.
 fn is_test_entry(name: &str, dir: bool) -> bool {
     if dir {
         return TEST_DIRS.contains(&name);
@@ -71,6 +71,13 @@ fn is_test_entry(name: &str, dir: bool) -> bool {
         || name.contains(".test.")
         || name.contains(".spec.")
         || name.ends_with(".test-d.ts")
+}
+
+/// Whether a root-relative path is a test file or sits under a test directory.
+fn in_test_code(rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let (name, dirs) = parts.split_last().expect("split yields one part");
+    is_test_entry(name, false) || dirs.iter().any(|d| is_test_entry(d, true))
 }
 
 fn compile_set(patterns: &[&str]) -> RegexSet {
@@ -169,18 +176,7 @@ pub fn scan(root: &Path, rules: &RuleSet, include_tests: bool) -> Result<Lock> {
         .git_global(false)
         .git_exclude(false)
         .parents(false)
-        .filter_entry(move |e| {
-            let dir = e.file_type().is_some_and(|t| t.is_dir());
-            if dir && skipped_dir(e.path()) {
-                return false;
-            }
-            let test = e.depth() > 0
-                && !include_tests
-                && e.file_name()
-                    .to_str()
-                    .is_some_and(|n| is_test_entry(n, dir));
-            !test
-        })
+        .filter_entry(|e| !(e.file_type().is_some_and(|t| t.is_dir()) && skipped_dir(e.path())))
         .build();
     for entry in walker {
         let entry = entry.map_err(|e| Error::invalid(root.display().to_string(), e.to_string()))?;
@@ -200,7 +196,7 @@ pub fn scan(root: &Path, rules: &RuleSet, include_tests: bool) -> Result<Lock> {
             );
             continue;
         };
-        file(&mut acc, rules, &prepared, root, path, &rel)?;
+        file(&mut acc, rules, &prepared, root, path, &rel, include_tests)?;
     }
     Ok(assemble(acc, rules))
 }
@@ -242,6 +238,7 @@ fn file(
     root: &Path,
     path: &Path,
     rel: &str,
+    include_tests: bool,
 ) -> Result<()> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if let Some(example) = is_env_file(name) {
@@ -300,7 +297,9 @@ fn file(
         }
         _ => None,
     };
-    if let Some(lang) = lang {
+    // Test exclusion applies to source code only, never to AI files, MCP configs or manifests.
+    let test_code = !include_tests && in_test_code(rel);
+    if let Some(lang) = lang.filter(|_| !test_code) {
         let limit = if ext == "ipynb" {
             MAX_NOTEBOOK_BYTES
         } else {
@@ -314,9 +313,10 @@ fn file(
             };
             source(acc, rules, prepared, rel, &text, lang);
         }
-    } else if (name.starts_with("docker-compose")
-        || name.starts_with("compose.")
-        || name == "Dockerfile")
+    } else if lang.is_none()
+        && (name.starts_with("docker-compose")
+            || name.starts_with("compose.")
+            || name == "Dockerfile")
         && let Some(text) = read_text(path, MAX_SOURCE_BYTES)
     {
         env_names_in_text(acc, rules, rel, &text);
@@ -621,6 +621,14 @@ static ASSIGNED: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
+/// Byte offset just past the last char matching `pred` (0 if none), always on a char boundary.
+fn rfind_end(s: &str, pred: impl Fn(char) -> bool) -> usize {
+    s.char_indices()
+        .rev()
+        .find(|&(_, c)| pred(c))
+        .map_or(0, |(i, c)| i + c.len_utf8())
+}
+
 /// Name of an MCP server found in code: a `name`/`server_label` literal in the enclosing call,
 /// else the variable the outermost call is assigned to, else the rule id.
 /// shortcut: the variable may belong to a wrapping call (`agent = Agent(servers=[...])`).
@@ -638,9 +646,9 @@ fn mcp_name(lexed: &Lexed, start: usize, end: usize, rule_id: &str) -> String {
     }
     if let Some(&(open, _)) = calls.last().filter(|_| calls.len() < 3) {
         let code = &lexed.code;
-        let callee = code[..open]
-            .rfind(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '.')))
-            .map_or(0, |i| i + 1);
+        let callee = rfind_end(&code[..open], |c| {
+            !(c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))
+        });
         let line = code[..callee].rfind('\n').map_or(0, |i| i + 1);
         if let Some(c) = ASSIGNED.captures(&code[line..callee]) {
             return c[1].to_owned();
@@ -750,6 +758,7 @@ fn secret_segment(seg: &str) -> bool {
 /// Whether a flag or variable name (`--api-key`, `OPENAI_API_KEY`) names a credential.
 fn is_secretish_flag(flag: &str) -> bool {
     let f = flag
+        .trim_matches(['\'', '"'])
         .trim_start_matches('-')
         .to_lowercase()
         .replace('-', "_");
@@ -764,9 +773,19 @@ fn is_secretish_flag(flag: &str) -> bool {
     ]
     .iter()
     .any(|k| f.contains(k))
-        || ["key", "auth", "authorization"]
-            .iter()
-            .any(|k| f == *k || f.ends_with(&format!("_{k}")) || f.starts_with(&format!("{k}_")))
+        || f.split('_').any(|w| {
+            matches!(w, "key" | "auth" | "pwd" | "dsn" | "pat")
+                || w.starts_with("conn")
+                || w.starts_with("auth")
+        })
+}
+
+/// Whether an argument embeds a credential fragment (`Server=x;Password=y`).
+fn has_secret_fragment(arg: &str) -> bool {
+    let a = arg.to_lowercase();
+    ["password=", "pwd=", "secret=", "token="]
+        .iter()
+        .any(|k| a.contains(k))
 }
 
 fn looks_like_secret(arg: &str) -> bool {
@@ -791,9 +810,9 @@ fn sanitize_embedded_url(arg: &str) -> String {
     let Some(i) = arg.find("://") else {
         return arg.to_owned();
     };
-    let start = arg[..i]
-        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
-        .map_or(0, |p| p + 1);
+    let start = rfind_end(&arg[..i], |c| {
+        !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    });
     format!("{}{}", &arg[..start], sanitize_url(&arg[start..]))
 }
 
@@ -807,24 +826,69 @@ enum Next {
     Env,
     /// `-H "Name: value"`: the header name stays, the value goes.
     Header,
-    /// The scheme word of a header value (`Bearer`) is followed by the token.
+    /// `-H Name:` split across args: the next arg is the value (and a scheme word has a token).
     HeaderScheme,
+    /// The token that follows a scheme word (`Bearer`): swallowed.
+    HeaderToken,
+    /// Inside a quoted header value: swallowed up to the arg that closes the quote.
+    HeaderQuoted(char),
 }
 
-/// Redacts one value according to `kind`; returns the text and what comes next.
-fn redact_value(kind: Next, v: &str) -> (String, Next) {
+const AUTH_SCHEMES: [&str; 3] = ["bearer", "basic", "token"];
+
+/// Redacts one value according to `kind`; returns the text (None: swallowed) and what comes next.
+fn redact_value(kind: Next, v: &str) -> (Option<String>, Next) {
     match kind {
         Next::Env => (
-            v.split_once('=')
-                .map_or_else(|| v.to_owned(), |(k, _)| format!("{k}=<redacted>")),
+            Some(
+                v.trim_matches(['\'', '"'])
+                    .split_once('=')
+                    .map_or_else(|| v.to_owned(), |(k, _)| format!("{k}=<redacted>")),
+            ),
             Next::Plain,
         ),
-        Next::Header => match v.split_once(':') {
-            Some((name, "")) => (format!("{name}:"), Next::HeaderScheme),
-            Some((name, _)) => (format!("{name}: <redacted>"), Next::Plain),
-            None => ("<redacted>".to_owned(), Next::Plain),
-        },
-        _ => ("<redacted>".to_owned(), Next::Plain),
+        Next::Header => {
+            let q = v.chars().next().filter(|c| matches!(c, '\'' | '"'));
+            let body = q.map_or(v, |_| &v[1..]);
+            let open = q.filter(|q| !body.ends_with(*q) || body.is_empty());
+            let body = body.trim_end_matches(['\'', '"']);
+            let after = |scheme_next: Next| open.map_or(scheme_next, Next::HeaderQuoted);
+            match body.split_once(':') {
+                Some((name, rest)) => {
+                    let rest = rest.trim();
+                    let next = if rest.is_empty() {
+                        after(Next::HeaderScheme)
+                    } else if AUTH_SCHEMES.contains(&rest.to_lowercase().as_str()) {
+                        after(Next::HeaderToken)
+                    } else {
+                        after(Next::Plain)
+                    };
+                    (Some(format!("{name}: <redacted>")), next)
+                }
+                None => (Some("<redacted>".to_owned()), after(Next::Plain)),
+            }
+        }
+        Next::HeaderScheme => {
+            let scheme = AUTH_SCHEMES.contains(&v.to_lowercase().as_str());
+            (
+                None,
+                if scheme {
+                    Next::HeaderToken
+                } else {
+                    Next::Plain
+                },
+            )
+        }
+        Next::HeaderToken => (None, Next::Plain),
+        Next::HeaderQuoted(q) => (
+            None,
+            if v.ends_with(q) {
+                Next::Plain
+            } else {
+                Next::HeaderQuoted(q)
+            },
+        ),
+        _ => (Some("<redacted>".to_owned()), Next::Plain),
     }
 }
 
@@ -834,20 +898,15 @@ fn redact_value(kind: Next, v: &str) -> (String, Next) {
 pub fn redact_args(cmd: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut next = Next::Plain;
-    for arg in cmd.split_whitespace() {
-        if next == Next::HeaderScheme {
-            // `Authorization: Bearer <token>` arrives as `Bearer` and `<token>`.
-            let scheme = ["bearer", "basic", "token"].contains(&arg.to_lowercase().as_str());
-            out.push("<redacted>".to_owned());
-            next = if scheme { Next::Secret } else { Next::Plain };
-            continue;
-        }
+    for raw in cmd.split_whitespace() {
         if next != Next::Plain {
-            let (text, after) = redact_value(next, arg);
-            out.push(text);
+            let (text, after) = redact_value(next, raw);
+            out.extend(text);
             next = after;
             continue;
         }
+        // Quotes around a whole argument (`'KEY=abc'`) must not hide its name.
+        let arg = raw.trim_matches(['\'', '"']);
         let (flag, value) = arg
             .split_once('=')
             .map_or((arg, None), |(f, v)| (f, Some(v)));
@@ -860,7 +919,7 @@ pub fn redact_args(cmd: &str) -> String {
         if flag.starts_with('-') && kind != Next::Plain {
             if let Some(v) = value {
                 let (text, after) = redact_value(kind, v);
-                out.push(format!("{flag}={text}"));
+                out.extend(text.map(|t| format!("{flag}={t}")));
                 next = after;
             } else {
                 out.push(arg.to_owned());
@@ -870,6 +929,11 @@ pub fn redact_args(cmd: &str) -> String {
             out.push(format!("{flag}=<redacted>"));
         } else if !arg.starts_with('-') && looks_like_secret(arg) {
             out.push("<redacted>".to_owned());
+        } else if has_secret_fragment(arg) {
+            out.push(match value {
+                Some(_) if flag.starts_with('-') => format!("{flag}=<redacted>"),
+                _ => "<redacted>".to_owned(),
+            });
         } else {
             out.push(sanitize_embedded_url(arg));
         }
@@ -1066,7 +1130,7 @@ fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            std::iter::once(c).chain(args).collect::<Vec<_>>().join(" ")
+            join_command(c, args)
         });
         let url = str_of("url")
             .or_else(|| str_of("serverUrl"))
@@ -1127,8 +1191,21 @@ fn with_args(lexed: &Lexed, command: &str, from: usize) -> String {
         .filter(|l| l.start > open && l.end <= close && !l.template)
         .map(|l| l.text.as_str())
         .collect();
+    join_command(command, args)
+}
+
+/// Joins a command and its arguments; an argument with spaces is quoted so that
+/// [`redact_args`] can tell where a multi-word value ends.
+fn join_command<'a>(command: &'a str, args: impl IntoIterator<Item = &'a str>) -> String {
     std::iter::once(command)
         .chain(args)
+        .map(|a| {
+            if a.contains(char::is_whitespace) {
+                format!("\"{a}\"")
+            } else {
+                a.to_owned()
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -1767,12 +1844,80 @@ mod tests {
         );
         assert_eq!(
             redact_args("x -H Authorization: Bearer sk-live-1 --flag"),
-            "x -H Authorization: <redacted> <redacted> --flag"
+            "x -H Authorization: <redacted> --flag"
         );
         assert_eq!(
             redact_args("x --header=X-Api-Key:abc y"),
             "x --header=X-Api-Key: <redacted> y"
         );
+    }
+
+    #[test]
+    fn whole_header_values_are_redacted() {
+        for (cmd, want) in [
+            (
+                "x -H Authorization:Bearer abc123 y",
+                "x -H Authorization: <redacted> y",
+            ),
+            (
+                "x -H Authorization: Bearer abc123 y",
+                "x -H Authorization: <redacted> y",
+            ),
+            (
+                "x -H Authorization: abc123 y",
+                "x -H Authorization: <redacted> y",
+            ),
+            (
+                "x --header \"Authorization: Bearer a b\" y",
+                "x --header Authorization: <redacted> y",
+            ),
+            ("x -H 'X-Key: one two three' y", "x -H X-Key: <redacted> y"),
+            (
+                "x --header=Authorization:Bearer abc y",
+                "x --header=Authorization: <redacted> y",
+            ),
+        ] {
+            assert_eq!(redact_args(cmd), want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn credential_flags_and_fragments_are_redacted() {
+        for (cmd, want) in [
+            (
+                "x --connection-string=Server=x;Password=hunter2",
+                "x --connection-string=<redacted>",
+            ),
+            ("x --dsn https://k@h/1", "x --dsn <redacted>"),
+            ("x --pwd hunter2", "x --pwd <redacted>"),
+            ("x --pat abc", "x --pat <redacted>"),
+            ("x --conn abc", "x --conn <redacted>"),
+            ("x 'KEY=abc'", "x KEY=<redacted>"),
+            ("x Server=h;PASSWORD=hunter2", "x <redacted>"),
+            ("x --foo=pwd=zz", "x --foo=<redacted>"),
+            ("x --keyboard us", "x --keyboard us"),
+        ] {
+            assert_eq!(redact_args(cmd), want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn multibyte_chars_before_a_boundary_do_not_panic() {
+        assert_eq!(sanitize_embedded_url("é://x"), "é://x");
+        assert_eq!(
+            sanitize_embedded_url("--u=→https://a:b@h/x"),
+            "--u=→https://h/x"
+        );
+        assert_eq!(redact_args("srv é://x"), "srv é://x");
+    }
+
+    #[test]
+    fn test_exclusion_is_for_source_paths() {
+        assert!(in_test_code("tests/a.py"));
+        assert!(in_test_code("pkg/ab.test.ts"));
+        assert!(in_test_code("pkg/x_test.py"));
+        assert!(!in_test_code("src/app.py"));
+        assert!(in_test_code(".claude/skills/testing/SKILL.md"));
     }
 
     #[test]

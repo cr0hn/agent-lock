@@ -857,3 +857,68 @@ fn mcp_servers_in_code_get_a_real_name() {
         "{n:?}"
     );
 }
+
+#[test]
+fn headers_and_connection_strings_never_leak() {
+    let p = empty_project();
+    write_in(
+        &p,
+        ".mcp.json",
+        r#"{"mcpServers": {
+  "a": {"command": "srv", "args": ["-H", "Authorization:Bearer LEAKA", "--header", "X-Key: LEAKB two", "-H", "Authorization:", "Bearer", "LEAKC"]},
+  "b": {"command": "srv", "args": ["--connection-string=Server=x;Password=LEAKD", "--dsn", "LEAKE", "--pwd", "LEAKF", "--pat", "LEAKG", "--conn", "LEAKH", "'KEY=LEAKI'", "Data;Pwd=LEAKJ"]}
+}}"#,
+    );
+    p.generate();
+    let lock = p.lock();
+    for leak in [
+        "LEAKA", "LEAKB", "LEAKC", "LEAKD", "LEAKE", "LEAKF", "LEAKG", "LEAKH", "LEAKI", "LEAKJ",
+        "two",
+    ] {
+        assert!(!lock.contains(leak), "{leak} leaked into ai.lock");
+    }
+}
+
+#[test]
+fn multibyte_text_around_boundaries_does_not_panic() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/a.ts",
+        "const x =\u{2192}createMCPClient({ transport: { type: 'sse', url: 'https://a/b' } });\nconst y = createMCPClient({ transport: { type: 'sse', url: 'https://a/b' } });\n",
+    );
+    p.generate();
+    assert!(p.lock().contains("https://a/b"));
+}
+
+#[test]
+fn multibyte_argument_before_url_scheme_does_not_panic() {
+    let p = empty_project();
+    write_in(
+        &p,
+        ".mcp.json",
+        r#"{"mcpServers": {"a": {"command": "srv", "args": ["\u00e9://x"]}}}"#,
+    );
+    p.generate();
+}
+
+#[test]
+fn test_exclusion_spares_ai_files_configs_and_manifests() {
+    let p = empty_project();
+    write_in(&p, ".claude/skills/testing/SKILL.md", "# testing skill\n");
+    write_in(
+        &p,
+        "tests/.mcp.json",
+        r#"{"mcpServers": {"tm": {"command": "srv"}}}"#,
+    );
+    write_in(&p, "tests/.env.example", "OPENAI_API_KEY=\n");
+    write_in(&p, "tests/requirements.txt", "openai==1.0\n");
+    write_in(&p, "tests/test_x.py", "m = 'gpt-4o-2024-08-06'\n");
+    p.generate();
+    let lock = p.lock();
+    assert!(lock.contains(".claude/skills/testing"), "skill dropped");
+    for kept in ["tm", "OPENAI_API_KEY", "openai"] {
+        assert!(lock.contains(kept), "{kept} dropped from tests/");
+    }
+    assert!(!lock.contains("gpt-4o-2024-08-06"));
+}
