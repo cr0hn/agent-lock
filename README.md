@@ -1,77 +1,151 @@
+<div align="center">
+  <img src="https://raw.githubusercontent.com/cr0hn/agent-lock/master/assets/agent-lock-logo.svg" width="120" height="120" alt="agent-lock logo">
+
 # agent-lock
 
-`ai.lock` for your AI code: a lockfile of everything AI and agents in a Python or
-TypeScript project, checked in the build like `uv.lock` or `package-lock.json`.
+`ai.lock`: the missing lockfile for the AI side of a Python or TypeScript project.
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-0f9d8a.svg)](#license)
+
+[Install](#install) · [First lock](#first-lock) · [Every build](#run-it-in-every-build) · [What it records](#what-it-records-and-what-it-does-not) · [How good is it](#how-good-is-it) · [Frameworks](#supported-frameworks-and-sdks) · [Privacy](#privacy-and-secrets)
+</div>
+
+---
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/cr0hn/agent-lock/master/assets/demo.gif" alt="agent-lock generating ai.lock and failing the build when the code changes" width="760">
+</p>
+
+agent-lock reads a project and writes `ai.lock`, a deterministic TOML file with
+everything AI and agents in it: frameworks and provider SDKs with their resolved
+versions, models, guardrails, inference settings, tools and their parameters, MCP
+servers, prompts and instruction files. You commit it. In every build,
+`agent-lock verify` fails when the code no longer matches it and prints what
+changed. It is a single Rust binary that needs no network, no account and no LLM,
+and it never runs the code it scans.
 
 ## Why this exists
 
-Every ecosystem has a lockfile. `uv.lock`, `poetry.lock`, `package-lock.json` or
-`Cargo.lock` record the exact version of each dependency, and the build fails when the
-project no longer matches it. Nothing changes without someone regenerating the lock on
-purpose.
+Every ecosystem has a lockfile. `uv.lock`, `poetry.lock`, `package-lock.json` and
+`Cargo.lock` record the exact version of each dependency, and the build fails when
+the project no longer matches. Nothing changes until someone regenerates the lock
+on purpose.
 
-The AI side of a project has no lockfile, and it is the part that changes most silently. Its
-behaviour depends on more than package versions: which models it calls and whether they are
-fixed snapshots or aliases the provider can repoint, which guardrails are on and at which
-version, the temperature and token limits, which tools the agent can call and with which
-parameters, which MCP servers it launches, and the prompts and instruction files it reads.
-Any of these can change in a commit that looks unrelated, and nothing stops the build.
+The AI side of a project has no lockfile, and it is the part that changes most
+silently. Its behaviour depends on more than package versions: which models it
+calls and whether they are fixed snapshots or aliases the provider can repoint,
+which guardrails are on and at which version, the temperature and token limits,
+which tools the agent can call and with which parameters, which MCP servers it
+launches, and the prompts and instruction files it reads. Any of these can change
+in a commit that looks unrelated, and nothing stops the build.
 
-`ai.lock` is that missing lockfile. It versions the AI and agent configuration of the
-project the same way a package lockfile versions its dependencies, whatever the language:
+`ai.lock` versions all of that the same way a package lockfile versions
+dependencies, whatever the language:
 
 - `agent-lock generate` writes it; you commit it.
-- `agent-lock verify` runs in every build. If the code or the dependencies no longer match
-  `ai.lock`, it fails and prints what changed.
-- To accept a change, run `agent-lock generate` again and commit the new `ai.lock` with it.
-  The change is then explicit and versioned in git, like a dependency upgrade.
+- `agent-lock verify` runs in every build. If the code or the dependencies no
+  longer match `ai.lock`, it fails and prints what changed.
+- To accept a change, run `agent-lock generate` again and commit the new `ai.lock`
+  with the change. The change is explicit and versioned in git, like a dependency
+  upgrade.
 
-It does not replace `uv.lock` or `package-lock.json`: it sits next to them. Your package
-manager still installs and pins the packages; `ai.lock` reads their resolved versions and adds
-everything a package lockfile cannot see (models, guardrails, settings, tools, MCP servers,
-prompts). Together they describe the whole AI side of the project at a given commit.
+It does not replace `uv.lock` or `package-lock.json`: it sits next to them. Your
+package manager still installs and pins the packages. `ai.lock` reads their
+resolved versions and adds what a package lockfile cannot see.
 
-## What it records
-
-`agent-lock` reads your repository (it never runs it) and records:
-
-- **Frameworks and provider SDKs** with the exact versions your lockfiles resolve
-  (Pydantic AI, LangChain, CrewAI, OpenAI Agents, Vercel AI SDK, Mastra... and the OpenAI,
-  Anthropic, Bedrock, Google, Mistral... SDKs).
-- **Models** per provider, and whether each one is **pinned** (a dated snapshot), an
-  **alias** the provider can repoint (`gpt-4o`, `claude-3-5-haiku-latest`), or **chosen at
-  runtime** (`model=os.environ["MODEL"]`).
-- **Guardrails** (Bedrock Guardrails id and version, OpenAI moderation, Agents SDK guardrails,
-  Guardrails AI, NeMo Guardrails...).
-- **Settings**: temperature, max tokens, reasoning effort, endpoints and regions, API
-  versions, beta headers; and the **names** of provider environment variables.
-- **Tools** with their parameters (required or optional), **MCP servers** with the package
-  version they launch, **inline prompts**, **prompt files**, **skills**, `AGENTS.md`,
-  `CLAUDE.md`, Cursor and Copilot rules (hashes only).
-
-Then `agent-lock verify` fails the build when the code no longer matches `ai.lock`, and shows
-what changed:
-
-```text
-- model anthropic claude-3-5-haiku-latest  status=alias files=src/agents.py
-+ model anthropic claude-3-5-haiku-20241022  status=pinned files=src/agents.py
-~ component pypi anthropic-sdk-python
-    resolved: -anthropic==0.42.0 +anthropic==0.43.0
-~ guardrail bedrock-guardrails gr-support
-    version: "2" -> "3"
-~ tool src/agents.py crear_ticket
-    `prioridad` changed from optional to required
+```mermaid
+flowchart LR
+    A["Source code"] --> G["agent-lock generate"]
+    B["Package lockfiles: uv.lock, package-lock.json, ..."] --> G
+    C["AI files: .mcp.json, AGENTS.md, skills, prompts"] --> G
+    G --> L["ai.lock, committed next to uv.lock"]
 ```
 
-One binary for macOS, Linux and Windows. No network, no account, no LLM.
+The build loop:
 
-## What an ai.lock looks like
+```mermaid
+flowchart TD
+    A["Commit"] --> V["agent-lock verify"]
+    V -->|"exit 0: matches"| OK["Build continues"]
+    V -->|"exit 1: prints what changed"| R["Review the change"]
+    R --> G["agent-lock generate"]
+    G --> C["Commit ai.lock with the change"]
+    C --> A
+```
 
-A short excerpt (TOML, sorted and deterministic; prompt and file contents are stored as hashes):
+## What it records, and what it does not
+
+It reads the repository and records:
+
+| Section | What | Example | From where |
+|---|---|---|---|
+| `component` | Frameworks and provider SDKs, with the exact resolved version | `anthropic==0.42.0` | `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, manifests, imports |
+| `model` | Model ids per provider, as `pinned` (dated snapshot), `alias` (the provider can repoint it) or `dynamic` (chosen at runtime) | `claude-3-5-haiku-latest`, alias | String literals in code |
+| `guardrail` | Guardrail used, with id and version when written in code | Bedrock `gr-support`, version `2` | Code |
+| `setting` | Parameters, endpoints, regions, API versions, beta headers | `temperature = 0`, `eu-west-1` | Literals in code |
+| `env` | Names (never values) of provider environment variables | `ANTHROPIC_API_KEY` | `os.environ`, `process.env`, `.env.example`, Compose files, Dockerfiles |
+| `tool` | Tools with their parameters, required or optional | `crear_ticket(titulo, descripcion, prioridad?)` | Tool decorators and calls |
+| `mcp` | MCP servers, with the package and version they launch | `@modelcontextprotocol/server-github@2025.4.8` | `.mcp.json` and similar, code |
+| `prompt` | Inline prompts (hash only) | system prompt in `src/agents.py` | Code |
+| `file` | Instruction files, prompt files, skills (hash only) | `AGENTS.md`, `skills/triage/SKILL.md` | Repository files |
+
+Every field: [docs/format.md](docs/format.md).
+
+It does not record, and does not prove:
+
+- **Runtime values.** `model=os.environ["MODEL"]` is recorded as `dynamic`, not
+  resolved. Values computed at runtime are not captured.
+- **Remote MCP tools.** The version of a package an MCP server launches is pinned.
+  The URL of a remote server is recorded, but the tools it serves are not.
+- **Model weights.** A model id does not prove which weights the provider serves.
+  An alias can change with no change in your code; that is why `audit` and
+  `--require pinned-models` exist.
+- **That a guardrail runs.** A guardrail found in code does not prove it runs on
+  every path, or what the remote policy contains. Its id and version are what can
+  be pinned.
+- **Everything the code does.** Detection is by regular expressions over the source
+  with comments removed. It can miss unusual code and does not follow values
+  across files.
+
+Versions come from the project's own lockfiles. Without one, `ai.lock` records the
+declared range only, and an upgrade inside that range is not seen. Use
+`--require resolved-versions` to fail in that case.
+
+## Install
+
+There are no prebuilt releases yet. Build it with Rust:
+
+```console
+$ cargo install --locked --git https://github.com/cr0hn/agent-lock agent-lock
+$ cargo install --locked --path .       # or, from a checkout
+```
+
+Windows: `cargo install` works the same. To cross-compile a Windows executable from
+macOS or Linux, use [`cargo-xwin`](https://github.com/rust-cross/cargo-xwin):
+
+```console
+$ cargo xwin build --release --target x86_64-pc-windows-msvc
+```
+
+The result is `target/x86_64-pc-windows-msvc/release/agent-lock.exe`.
+
+## First lock
+
+The fixture in `tests/fixtures/py-project` is a small support app: an Anthropic, an
+OpenAI and a Bedrock call, a Pydantic AI agent with one tool, and three MCP servers.
+
+```console
+$ agent-lock generate
+wrote ./ai.lock: 4 components, 6 models, 1 guardrails, 3 MCP servers, 1 tools
+$ agent-lock verify
+./ai.lock matches the project
+```
+
+A trimmed excerpt of the `ai.lock` it wrote (real output):
 
 ```toml
 version = 1
-rules = "2833a598..."
+rules = "20c49d68cdfc6cc37d2c2aec3fb4eee33fa847c6626c80575112265236d3507a"
 
 [[component]]
 id = "anthropic-sdk-python"
@@ -85,8 +159,8 @@ used-in = ["src/agents.py"]
 
 [[model]]
 provider = "anthropic"
-id = "claude-sonnet-4-5-20250929"
-status = "pinned"
+id = "claude-3-5-haiku-latest"
+status = "alias"
 files = ["src/agents.py"]
 
 [[guardrail]]
@@ -95,73 +169,106 @@ identifier = "gr-support"
 version = "2"
 files = ["src/agents.py"]
 
-[[setting]]
-kind = "parameter"
-name = "temperature"
-value = "0"
-files = ["src/agents.py"]
-
 [[tool]]
 file = "src/agents.py"
 name = "crear_ticket"
+rule = "python-tool-decorator"
 params = ["titulo", "descripcion", "prioridad?"]
-sha256 = "5aab706d..."
-
-[[mcp]]
-file = ".mcp.json"
-name = "github"
-package = "@modelcontextprotocol/server-github"
-version = "2025.4.8"
+sha256 = "5aab706d3f5a4599a3714b14c9f7691d1c26f01140fd03e18411904dd910be82"
 ```
 
-## A day with ai.lock
+Now someone changes the project without touching `ai.lock`: the alias becomes a
+dated snapshot, the Anthropic SDK goes from 0.42.0 to 0.43.0 in `uv.lock`, the
+guardrail moves to version 3, and `prioridad` becomes required. `verify` exits with
+1 and prints (real output):
 
-1. The project adopts it: `agent-lock generate`, commit `ai.lock`, and add
-   `agent-lock verify --require resolved-versions` to the build.
-2. Someone upgrades the Anthropic SDK and changes `claude-3-5-haiku-latest` to a dated
-   snapshot, without touching `ai.lock`.
-3. The build fails: `verify` exits 1 and prints both changes (the `-`/`+` lines above).
-4. They run `agent-lock generate` and commit the new `ai.lock` together with the code. The
-   build passes, and git history now shows when the model and the SDK changed and in which
-   commit, the same way it shows a dependency upgrade.
-5. Months later, `agent-lock diff old.lock ai.lock` between any two versions of the file
-   tells what changed on the AI side between two releases.
+```console
+$ agent-lock verify
+~ component pypi anthropic-sdk-python
+    resolved: -anthropic==0.42.0 +anthropic==0.43.0
++ model anthropic claude-3-5-haiku-20241022  files=src/agents.py status=pinned version=20241022
+- model anthropic claude-3-5-haiku-latest  files=src/agents.py status=alias
+~ guardrail bedrock-guardrails gr-support
+    version: "2" -> "3"
+~ tool src/agents.py crear_ticket
+    `prioridad` changed from optional to required
 
-## If you are an LLM, start here
-
-Read [`llms.txt`](llms.txt): commands, exit codes, the lock format and how to add rules, in one page.
-
-## Install
-
-```sh
-cargo install --locked --git https://github.com/cr0hn/agent-lock agent-lock
-# or from a checkout
-cargo install --locked --path .
+./ai.lock does not match the project. Review the changes, run `agent-lock generate` and commit ai.lock.
 ```
 
-Windows: `cargo install` works the same. To build a Windows executable from macOS or Linux:
-`cargo xwin build --release --target x86_64-pc-windows-msvc` (needs
-[`cargo-xwin`](https://github.com/rust-cross/cargo-xwin)); the result is
-`target/x86_64-pc-windows-msvc/release/agent-lock.exe`.
+If the change is intended, run `agent-lock generate` and commit the new `ai.lock`
+with it. `agent-lock diff old.lock ai.lock` prints the difference between any two
+versions of the file, so git history shows when the model and the SDK changed.
 
-## Use
+`audit` shows what is pinned and what is not (trimmed):
 
-```sh
-agent-lock generate                 # scan the project, write ai.lock, commit it
-agent-lock verify                   # in the build: 0 = matches, 1 = changed, 2 = error
-agent-lock diff                     # ai.lock vs the project
-agent-lock diff old.lock new.lock   # two versions of the lock
-agent-lock audit                    # what is pinned, what is an alias, what is not captured
-agent-lock export -o bom.json       # CycloneDX 1.6 BOM
-agent-lock rules                    # what this build detects
+```console
+$ agent-lock audit
+Components: 4 (0 without a locked version)
+Pinned models: 3
+  anthropic claude-sonnet-4-5-20250929
+  bedrock anthropic.claude-3-5-sonnet-20240620-v1:0
+  openai gpt-4o-2024-08-06
+Alias models (the provider can change what they serve): 2
+  anthropic claude-3-5-haiku-latest
+  openai gpt-4o-mini
+Models chosen at runtime (not captured): 1
+  unknown env:OPENAI_FALLBACK_MODEL
+Guardrails: 1
+  Amazon Bedrock Guardrails gr-support version 2
+MCP servers with pinned version: 1
+  github (.mcp.json)
+MCP servers without pinned version: 1
+  fetch (.mcp.json)
+Remote MCP servers (URL recorded, served tools not verified): 1
+  tickets (.mcp.json)
 ```
 
-Common options: `--root DIR` (project to scan, default `.`), `-l FILE` (lockfile, default
-`ai.lock` in the root), `--format text|json` (`verify`, `diff`, `audit`), `--include-tests` /
-`--exclude-tests` (`generate` only: also scan test code, skipped by default; recorded in `ai.lock` as
-`include-tests = true`, kept by later `generate` runs, read by `verify` and `diff`).
+| Command | What it does |
+|---|---|
+| `agent-lock generate` | Scan the project and write `ai.lock`. |
+| `agent-lock verify` | Compare the project with `ai.lock`. Exit 0 match, 1 changed, 2 error. Never writes. |
+| `agent-lock diff` | `ai.lock` against the project. |
+| `agent-lock diff OLD NEW` | Two versions of the lock; needs nothing else. |
+| `agent-lock audit` | What is pinned, what is an alias, what is not captured. |
+| `agent-lock export -o bom.json` | CycloneDX 1.6 BOM. |
+| `agent-lock rules` | What this build detects. |
 
-Policies for the build, with `--require` on `verify` and `audit` (exit 2 when they fail):
+Common options: `--root DIR` (project to scan, default `.`), `-l FILE` (lockfile,
+default `ai.lock` in the root), `--format text|json` (`verify`, `diff`, `audit`),
+`--include-tests` / `--exclude-tests` (`generate` only). Test code is skipped by
+default; the choice is recorded in `ai.lock` as `include-tests = true`, kept by
+later `generate` runs, and read by `verify` and `diff`.
+
+## Run it in every build
+
+Run `agent-lock verify` anywhere you run your tests, like `uv lock --check` or
+`npm ci`. Exit 0 means the lock matches. Exit 1 means it changed and the
+differences are printed. Exit 2 is an error or a failed policy.
+
+A generic CI step:
+
+```yaml
+- run: cargo install --locked --git https://github.com/cr0hn/agent-lock --rev <commit> agent-lock
+- run: agent-lock verify --require resolved-versions
+```
+
+Replace `<commit>` with the commit you pin, or use a binary you build once and
+cache. A pre-commit hook:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: agent-lock
+        name: agent-lock verify
+        entry: agent-lock verify
+        language: system
+        pass_filenames: false
+        always_run: true
+```
+
+Policies, with `--require` on `verify` and `audit` (exit 2 when they fail):
 
 | Policy | Fails when |
 |---|---|
@@ -170,73 +277,101 @@ Policies for the build, with `--require` on `verify` and `audit` (exit 2 when th
 | `resolved-versions` | a framework or SDK has no exact version in any lockfile |
 | `guardrails` | no guardrail is detected |
 
-## The workflow
+Pin the `agent-lock` version in the build and upgrade it on purpose. A release with
+new detection rules makes `verify` report "Detection rules changed" until you
+regenerate and commit `ai.lock`.
 
-1. `agent-lock generate` and commit `ai.lock`.
-2. Add `agent-lock verify` to your build, CI or pre-commit hook, like `uv lock --check` or
-   `npm ci`. Recommended: `agent-lock verify --require resolved-versions`, so every framework
-   and SDK must have an exact version in a lockfile.
-3. When the AI side changes on purpose (a model, a prompt, a tool, a dependency), `verify`
-   fails and prints the change. Run `agent-lock generate` and commit the new `ai.lock` with
-   the change. `agent-lock diff old.lock new.lock` explains the difference between any two
-   versions of the lock.
-4. Pin the `agent-lock` version in the build and upgrade it on purpose: a release with new
-   detection rules makes `verify` report "Detection rules changed" until you regenerate.
+## How good is it
 
-Versions come from the project's own lockfiles. Without one, `ai.lock` records only the
-declared range, and an upgrade inside that range is not seen: use `--require
-resolved-versions` to fail in that case.
+Measured on a battery of 117 real open-source agent projects, Python and
+TypeScript (the same corpus used to evaluate canarylint):
 
-## What it proves, and what it does not
+| Check | Result |
+|---|---|
+| `generate`, `verify`, `audit` and `export` exit with 0 | 117 of 117 |
+| Two `generate` runs give byte-identical files | 117 of 117 |
+| Median run time | 0.47 s |
+| Slowest project | 11.2 s |
+| Token patterns found in any `ai.lock` (grep) | None |
 
-`agent-lock` records what the code and lockfiles show.
+Quality was judged by sampling: reading locks against the code of a subset of the
+projects. There is no labelled ground truth, so there is no precision or recall
+number, and a quiet lock does not mean nothing was missed.
 
-- A model id does not prove which weights the provider serves. An alias can change without
-  any change in your code: that is why `audit` and `--require pinned-models` exist.
-- A guardrail found in code does not prove it runs on every path, or what the remote
-  guardrail policy contains. Its id and version are what can be pinned.
-- An MCP server's package version is pinned; the tools a remote MCP URL serves are not.
-- Values chosen at runtime (environment variables, config files, user input) are recorded as
-  `dynamic`, not resolved.
-- Detection is by rules (regular expressions over the source, with comments removed). It can
-  miss unusual code and does not follow values across files. `agent-lock rules` shows the
-  coverage; `docs/rules.md` explains how to add rules.
+Known misses:
+
+- Tools or models whose names are only known at runtime.
+- Subclasses of project-specific base classes.
+- `FunctionTool(fn)` with `fn` defined in another file: the tool is recorded with
+  empty parameters.
+
+## Supported frameworks and SDKs
+
+From `agent-lock rules`.
+
+| Kind | Python | TypeScript and JavaScript |
+|---|---|---|
+| Framework | Pydantic AI, LangChain, LangGraph, LlamaIndex, CrewAI, AutoGen, AG2, Semantic Kernel, Microsoft Agent Framework, OpenAI Agents SDK, Google ADK, Agno, smolagents, Haystack, DSPy, Strands Agents, Atomic Agents, Letta, Claude Agent SDK | Vercel AI SDK, LangChain.js, LangGraph.js, LlamaIndex.TS, Mastra, OpenAI Agents SDK, Google ADK, Genkit, VoltAgent, Inngest AgentKit, Claude Agent SDK, KaibanJS, BeeAI Framework, Strands Agents, CopilotKit |
+| Provider SDK | OpenAI, Anthropic, Azure OpenAI, Google Gen AI, Vertex AI, Mistral, Cohere, Groq, Ollama, Hugging Face Hub and Transformers, Together, Fireworks, xAI, Voyage AI, Amazon Bedrock (boto3) | OpenAI, Anthropic (and its Bedrock and Vertex clients), Azure OpenAI, Google Gen AI and Vertex AI, Bedrock Runtime, Mistral, Cohere, Groq, Ollama, Together, Hugging Face Inference, Cloudflare Workers AI; AI SDK, LangChain.js and LlamaIndex.TS provider packages |
+| Gateway | LiteLLM, OpenRouter, Portkey | OpenRouter, Portkey, Vercel AI Gateway, Cloudflare AI Gateway, LiteLLM |
+| Guardrail | Guardrails AI, NeMo Guardrails, LLM Guard, Presidio, Azure AI Content Safety | Google Model Armor, Azure AI Content Safety, Arcjet Guards |
+| MCP | MCP Python SDK, FastMCP | MCP TypeScript SDK, AI SDK MCP client, LangChain MCP adapters, Mastra MCP |
+
+Model id families: Bedrock, Azure, Anthropic, OpenAI, Google, Groq, Mistral, Cohere,
+Voyage, Meta, DeepSeek, xAI, Qwen, Moonshot, Ollama, Hugging Face and gateways.
+Guardrail usage in code: Bedrock Guardrails, OpenAI Moderation, OpenAI Agents SDK
+guardrails, VoltAgent guardrails, Google safety settings, Azure AI Content Safety,
+Guardrails AI, NeMo Guardrails, LLM Guard, Llama Guard and Prompt Guard, CrewAI task
+guardrails, Presidio.
+
+Rules are TOML files embedded in the binary, each with examples that `cargo test`
+checks. To add one, see [docs/rules.md](docs/rules.md).
 
 ## Privacy and secrets
 
-- Files named `.env` or `.env.<name>` are never opened; only example env files
+- Files named `.env` or `.env.<name>` are never opened. Only example env files
   (`.env.example`...) are read, and only variable names are kept.
 - Prompt and instruction text is hashed, never stored.
-- URLs lose credentials and query strings; MCP headers are ignored; credential-like command
-  arguments are replaced by `<redacted>`.
-- The lock contains no absolute paths, timestamps or machine data.
+- URLs lose credentials and query strings. MCP headers are ignored.
+  Credential-like command arguments are replaced by `<redacted>`.
+- The lock has no absolute paths, timestamps or machine data.
 
-## Formats and rules
+## Formats
 
-- [`docs/format.md`](docs/format.md): every field of `ai.lock`, determinism, what is scanned.
-- [`docs/rules.md`](docs/rules.md): rule files and how to add one.
+- [docs/format.md](docs/format.md): every field of `ai.lock`, determinism, what is scanned.
+- [docs/rules.md](docs/rules.md): rule files and how to add one.
+- `agent-lock export`: [CycloneDX](https://cyclonedx.org/) 1.6 JSON.
 
-## Related work
+## Ideas taken from other projects
 
-surface.lock (Python, regex) locks models, prompts, tools and MCP; it does not cover SDK and
-framework versions, model parameters, endpoints or guardrails. Cisco AI BOM, Snyk AI-BOM and
-Trusera ai-bom produce inventories or risk reports rather than a lockfile checked in the
-build. mcp-pin and skill lockfiles pin one piece each. `agent-lock` combines them in one
-deterministic file with a build check, in a single Rust binary.
+- **uv.lock, package-lock.json, Cargo.lock**: a committed lockfile plus a check in
+  the build that fails when they differ; changes are accepted by regenerating.
+- **surface.lock** (Python, regex): locks models, prompts, tools and MCP. It does
+  not cover SDK and framework versions, model parameters, endpoints or guardrails.
+- **CycloneDX**: the format used by `export`.
+- **Cisco AI BOM, Snyk AI-BOM, Trusera ai-bom**: inventories or risk reports, not a
+  lockfile checked in the build.
+- **mcp-pin and skill lockfiles**: each pins one piece. agent-lock puts them in
+  one deterministic file with a build check.
+
+## If you are an LLM, start here
+
+Read [`llms.txt`](llms.txt): commands, exit codes, the lock format and how to add
+rules, in one page.
 
 ## Development
 
-```sh
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```console
+$ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-Layout: `rules` (rule loading and self-check), `lexer` (comments and literals), `packages`
-(manifests and lockfiles), `scan` (walks and applies rules), `lock` (format, atomic write),
-`diff`, `audit`, `cyclonedx`, `main` (CLI).
+Layout: `rules` (rule loading and self-check), `lexer` (comments and literals),
+`packages` (manifests and lockfiles), `scan` (walks and applies rules), `lock`
+(format, atomic write), `diff`, `audit`, `cyclonedx`, `main` (CLI).
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT license](LICENSE-MIT) at your option. Unless you explicitly state otherwise, any
-contribution intentionally submitted for inclusion in this project shall be dual licensed as
-above, without any additional terms or conditions.
+[MIT license](LICENSE-MIT) at your option. Unless you explicitly state otherwise,
+any contribution intentionally submitted for inclusion in this project shall be
+dual licensed as above, without any additional terms or conditions.
