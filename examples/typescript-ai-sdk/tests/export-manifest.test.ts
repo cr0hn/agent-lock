@@ -24,7 +24,7 @@ test("unit: manifest shape, optional prioridad, guardrail v2", async () => {
   assert.equal(agent.mcp.find((x) => x.id === "tickets")?.transport, "streamable-http");
 });
 
-test("integration: real exporter subprocess leaks no secret and verifies against the lock", (t) => {
+test("integration: real exporter subprocess leaks no secret and verifies against the lock", () => {
   const secret = "sk-test-SECRET-should-not-leak";
   const r = spawnSync("npx", ["tsx", "src/export-manifest.ts"], {
     cwd: root,
@@ -34,7 +34,7 @@ test("integration: real exporter subprocess leaks no secret and verifies against
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!r.stdout.includes(secret) && !r.stderr.includes(secret));
   JSON.parse(r.stdout);
-  if (!existsSync(bin)) return t.skip("agent-lock binary not built");
+  assert.ok(existsSync(bin), "agent-lock binary not built: run `cargo build` at the repo root or set AGENT_LOCK");
   const v = spawnSync(bin, ["verify", "-m", "-", "--root", ".", "-l", "agent.lock.json"], {
     cwd: root,
     encoding: "utf8",

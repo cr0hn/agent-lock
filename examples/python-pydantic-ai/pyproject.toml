@@ -1,0 +1,23 @@
+[project]
+name = "agent-lock-example-pydantic-ai"
+version = "0.1.0"
+description = "Pydantic AI agent whose configuration is pinned with agent-lock"
+requires-python = ">=3.12"
+dependencies = ["pydantic-ai-slim[openai]==2.80.0"]
+
+[dependency-groups]
+dev = ["mypy==1.18.2", "pytest==8.4.2", "ruff==0.13.0"]
+
+[tool.uv]
+package = false
+
+[tool.mypy]
+strict = true
+files = ["config.py", "agent.py", "export_manifest.py"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
