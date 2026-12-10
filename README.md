@@ -26,6 +26,11 @@ project the same way a package lockfile versions its dependencies, whatever the 
 - To accept a change, run `agent-lock generate` again and commit the new `ai.lock` with it.
   The change is then explicit and versioned in git, like a dependency upgrade.
 
+It does not replace `uv.lock` or `package-lock.json`: it sits next to them. Your package
+manager still installs and pins the packages; `ai.lock` reads their resolved versions and adds
+everything a package lockfile cannot see (models, guardrails, settings, tools, MCP servers,
+prompts). Together they describe the whole AI side of the project at a given commit.
+
 ## What it records
 
 `agent-lock` reads your repository (it never runs it) and records:
@@ -59,6 +64,68 @@ what changed:
 ```
 
 One binary for macOS, Linux and Windows. No network, no account, no LLM.
+
+## What an ai.lock looks like
+
+A short excerpt (TOML, sorted and deterministic; prompt and file contents are stored as hashes):
+
+```toml
+version = 1
+rules = "2833a598..."
+
+[[component]]
+id = "anthropic-sdk-python"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "anthropic"
+resolved = ["anthropic==0.42.0"]
+declared = ["anthropic>=0.40"]
+manifests = ["pyproject.toml", "uv.lock"]
+used-in = ["src/agents.py"]
+
+[[model]]
+provider = "anthropic"
+id = "claude-sonnet-4-5-20250929"
+status = "pinned"
+files = ["src/agents.py"]
+
+[[guardrail]]
+id = "bedrock-guardrails"
+identifier = "gr-support"
+version = "2"
+files = ["src/agents.py"]
+
+[[setting]]
+kind = "parameter"
+name = "temperature"
+value = "0"
+files = ["src/agents.py"]
+
+[[tool]]
+file = "src/agents.py"
+name = "crear_ticket"
+params = ["titulo", "descripcion", "prioridad?"]
+sha256 = "5aab706d..."
+
+[[mcp]]
+file = ".mcp.json"
+name = "github"
+package = "@modelcontextprotocol/server-github"
+version = "2025.4.8"
+```
+
+## A day with ai.lock
+
+1. The project adopts it: `agent-lock generate`, commit `ai.lock`, and add
+   `agent-lock verify --require resolved-versions` to the build.
+2. Someone upgrades the Anthropic SDK and changes `claude-3-5-haiku-latest` to a dated
+   snapshot, without touching `ai.lock`.
+3. The build fails: `verify` exits 1 and prints both changes (the `-`/`+` lines above).
+4. They run `agent-lock generate` and commit the new `ai.lock` together with the code. The
+   build passes, and git history now shows when the model and the SDK changed and in which
+   commit, the same way it shows a dependency upgrade.
+5. Months later, `agent-lock diff old.lock ai.lock` between any two versions of the file
+   tells what changed on the AI side between two releases.
 
 ## If you are an LLM, start here
 
