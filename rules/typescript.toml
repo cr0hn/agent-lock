@@ -775,8 +775,21 @@ counter_examples = ["import x from '@mastra/mcp-other'", "const x = require('@ma
 [[tool]]
 id = "ai-sdk-tool"
 language = "typescript"
-pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\btool\s*\('''
-examples = ['crear_ticket: tool({', 'const search = tool({', "tool({ name: 'get_weather' })"]
+pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*(?:(?:async\s*)?\([^()]*\)\s*(?::\s*[^=;(){}]{1,80})?=>\s*)?)?\btool\s*\('''
+examples = ['crear_ticket: tool({', 'const search = tool({', "tool({ name: 'get_weather' })", 'export const createDocument = (props) =>\n  tool({', 'const x = ({ session }: Props) => tool({', 'const y = async (p: P): Tool => tool({']
+
+[[tool]]
+id = "ts-anthropic-beta-tool"
+language = "typescript"
+pattern = '''(?:\b(?P<name>[A-Za-z_$][\w$]*)\s*[:=]\s*)?\b(?:betaTool|betaZodTool)\s*\('''
+examples = ['const lookupOrder = betaTool({', 'const getWeather = betaZodTool({', 'tools: [betaZodTool({']
+
+[[tool]]
+id = "ts-mcp-server-tool"
+language = "typescript"
+# The name is the first string argument; the match ends after that literal, `ts_tool` takes the last `(` as the call.
+pattern = '''\.\s*(?:registerTool|tool)\s*\(\s*["'](?P<name>[\w.:-]+)["']'''
+examples = ["server.registerTool('add', { title: 'Add' }, async () => 1)", 'server.tool("multiply", "Multiply two numbers", { a: z.number() }, async () => 1)']
 
 [[tool]]
 id = "ts-create-tool"
