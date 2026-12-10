@@ -39,8 +39,6 @@ enum Command {
         #[command(flatten)]
         target: Target,
         #[command(flatten)]
-        tests: Tests,
-        #[command(flatten)]
         require: Require,
         #[command(flatten)]
         format: Format,
@@ -52,8 +50,6 @@ enum Command {
         locks: Vec<PathBuf>,
         #[command(flatten)]
         target: Target,
-        #[command(flatten)]
-        tests: Tests,
         #[command(flatten)]
         format: Format,
     },
@@ -100,8 +96,12 @@ impl Target {
 struct Tests {
     /// Also scan test code: `test`, `tests`, `__tests__`, `fixtures`, `e2e` and `spec`
     /// directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` and `*.spec.*` files.
-    #[arg(long)]
+    /// Recorded in ai.lock and kept by later runs; `verify` and `diff` read it from there.
+    #[arg(long, conflicts_with = "exclude_tests")]
     include_tests: bool,
+    /// Stop scanning test code (undoes a recorded `--include-tests`).
+    #[arg(long)]
+    exclude_tests: bool,
 }
 
 #[derive(Args)]
@@ -177,8 +177,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn current(root: &Path, rules: &RuleSet, tests: &Tests) -> Result<Lock> {
-    scan::scan(root, rules, tests.include_tests)
+/// Scans the project the way the committed lock says (`include-tests`).
+fn current(root: &Path, rules: &RuleSet, committed: &Lock) -> Result<Lock> {
+    let mut lock = scan::scan(root, rules, committed.include_tests)?;
+    lock.include_tests = committed.include_tests;
+    Ok(lock)
 }
 
 /// Prints failed policies and returns whether any failed.
@@ -201,8 +204,21 @@ fn run(command: Command) -> Result<ExitCode> {
     let rules = RuleSet::embedded()?;
     match command {
         Command::Generate { target, tests } => {
-            let lock = current(&target.root, &rules, &tests)?;
             let path = target.lock_path();
+            // Sticky: without a flag, keep what the existing lock recorded.
+            let include_tests = if tests.include_tests || tests.exclude_tests {
+                tests.include_tests
+            } else {
+                Lock::read(&path).is_ok_and(|l| l.include_tests)
+            };
+            let lock = current(
+                &target.root,
+                &rules,
+                &Lock {
+                    include_tests,
+                    ..Lock::default()
+                },
+            )?;
             let state = if lock.write(&path)? {
                 "wrote"
             } else {
@@ -221,13 +237,12 @@ fn run(command: Command) -> Result<ExitCode> {
         }
         Command::Verify {
             target,
-            tests,
             require,
             format,
         } => {
             let path = target.lock_path();
             let committed = Lock::read(&path)?;
-            let now = current(&target.root, &rules, &tests)?;
+            let now = current(&target.root, &rules, &committed)?;
             if failed(&now, &require) {
                 return Ok(ExitCode::from(2));
             }
@@ -252,16 +267,13 @@ fn run(command: Command) -> Result<ExitCode> {
         Command::Diff {
             locks,
             target,
-            tests,
             format,
         } => {
             let r = if let [old, new] = locks.as_slice() {
                 diff::compare(&Lock::read(old)?, &Lock::read(new)?)
             } else {
-                diff::compare(
-                    &Lock::read(&target.lock_path())?,
-                    &current(&target.root, &rules, &tests)?,
-                )
+                let committed = Lock::read(&target.lock_path())?;
+                diff::compare(&committed, &current(&target.root, &rules, &committed)?)
             };
             report(&r, format.format);
             if format.format == OutputFormat::Text && r.changes.is_empty() && !r.rules_changed {

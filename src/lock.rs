@@ -26,6 +26,9 @@ pub struct Lock {
     pub version: u32,
     /// SHA-256 of the detection rules used; a new agent-lock with other rules changes it.
     pub rules: String,
+    /// Test code was scanned (`generate --include-tests`); `verify` and `diff` repeat it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_tests: bool,
     /// Frameworks, provider SDKs, gateways, guardrail libraries and MCP SDKs.
     #[serde(default, rename = "component", skip_serializing_if = "Vec::is_empty")]
     pub components: Vec<Component>,
@@ -346,4 +349,37 @@ fn default_permissions() -> Option<fs::Permissions> {
 #[cfg(not(unix))]
 fn default_permissions() -> Option<fs::Permissions> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lock(include_tests: bool) -> Lock {
+        Lock {
+            version: LOCK_VERSION,
+            rules: "abc".into(),
+            include_tests,
+            ..Lock::default()
+        }
+    }
+
+    #[test]
+    fn include_tests_round_trips() {
+        for flag in [false, true] {
+            let bytes = lock(flag).to_canonical_bytes();
+            assert_eq!(Lock::from_slice(&bytes, "t").unwrap(), lock(flag));
+        }
+    }
+
+    #[test]
+    fn include_tests_is_omitted_when_false() {
+        let off = String::from_utf8(lock(false).to_canonical_bytes()).unwrap();
+        assert_eq!(off, format!("{HEADER}version = 1\nrules = \"abc\"\n"));
+        let on = String::from_utf8(lock(true).to_canonical_bytes()).unwrap();
+        assert_eq!(
+            on,
+            format!("{HEADER}version = 1\nrules = \"abc\"\ninclude-tests = true\n")
+        );
+    }
 }

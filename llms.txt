@@ -4,7 +4,7 @@
 
 ## Commands
 
-- `agent-lock generate [--root DIR] [-l FILE] [--include-tests]`: scan and write `ai.lock`. Test code (`test`/`tests`/`__tests__`/`fixtures`/`e2e`/`spec` directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`) is skipped unless `--include-tests`; `verify` and `diff` take the same flag and must match the one used by `generate`.
+- `agent-lock generate [--root DIR] [-l FILE] [--include-tests|--exclude-tests]`: scan and write `ai.lock`. Test code (`test`/`tests`/`__tests__`/`fixtures`/`e2e`/`spec` directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`) is skipped unless `--include-tests`; the choice is recorded in `ai.lock` (`include-tests = true`), kept by later `generate` runs unless `--exclude-tests`, and `verify` and `diff` read it from the lock.
 - `agent-lock verify [--require POLICIES] [--format text|json]`: exit 0 match, 1 differences (printed), 2 error or failed policy. Never writes.
 - `agent-lock diff` (lock vs project) or `agent-lock diff OLD NEW` (two lockfiles, needs nothing else).
 - `agent-lock audit [--require POLICIES]`: pinned vs alias vs dynamic models, unpinned MCP servers, components without locked versions, guardrails.

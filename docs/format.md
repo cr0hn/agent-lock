@@ -9,6 +9,7 @@ and `agent-lock diff`. Do not edit it by hand.
 |---|---|
 | `version` | Format version, `1`. A different value fails with exit code 2. |
 | `rules` | SHA-256 of the embedded detection rules. A new agent-lock with different rules makes `verify` report "Detection rules changed" (exit 1): regenerate to adopt them. |
+| `include-tests` | Optional, `true` only (omitted otherwise). Test code was scanned. Written by `generate --include-tests`, kept by later `generate` runs, removed by `generate --exclude-tests`; `verify` and `diff` read it from the lock. |
 | `[[component]]` | Frameworks, provider SDKs, gateways, guardrail libraries and MCP SDKs. |
 | `[[model]]` | Model references. |
 | `[[guardrail]]` | Guardrails configured in code. |
@@ -99,8 +100,7 @@ file is hashed with normalized line endings; the fingerprint is the SHA-256 of
 
 The root is walked respecting `.gitignore`, `.ignore` and git excludes. Always skipped:
 `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, tool caches, `site-packages`,
-`target`, `.next`, `.nuxt`, `.turbo`, `.cache`. Test code is skipped unless `--include-tests`
-is given to `generate`, `verify` and `diff` (use the same on all three): directories named
+`target`, `.next`, `.nuxt`, `.turbo`, `.cache`. Test code is skipped unless `generate --include-tests` recorded `include-tests = true` in the lock (`verify` and `diff` follow the lock): directories named
 `test`, `tests`, `__tests__`, `testing`, `fixtures`, `__fixtures__`, `e2e` and `spec`, and
 files `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*` and `*.test-d.ts`. The
 check applies to paths below the scanned root; the root itself is never skipped. Source files: `.py`, `.pyi`, `.ipynb` (code

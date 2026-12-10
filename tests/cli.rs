@@ -623,17 +623,41 @@ fn test_code_is_skipped_unless_included() {
     for id in ["gpt-4o-2024-08-06", "gpt-4o-mini", "gpt-4.1-mini"] {
         assert!(lock.contains(id), "{id} missing with --include-tests");
     }
-    // verify and diff scan too, and take the same flag.
+    // verify and diff read the setting from the lock: no flag needed.
+    assert!(lock.contains("include-tests = true"));
+    p.cmd().arg("verify").assert().success();
     p.cmd()
-        .args(["verify", "--include-tests"])
-        .assert()
-        .success();
-    p.cmd().arg("verify").assert().code(1);
-    p.cmd()
-        .args(["diff", "--include-tests"])
+        .arg("diff")
         .assert()
         .success()
         .stdout(contains("no differences"));
+}
+
+#[test]
+fn include_tests_is_sticky_until_excluded() {
+    let p = empty_project();
+    write_in(&p, "src/app.py", "m = 'claude-sonnet-4-5-20250929'\n");
+    write_in(&p, "tests/test_x.py", "m = 'gpt-4o-2024-08-06'\n");
+    p.cmd()
+        .args(["generate", "--include-tests"])
+        .assert()
+        .success();
+    p.generate();
+    let lock = p.lock();
+    assert!(lock.contains("include-tests = true") && lock.contains("gpt-4o-2024-08-06"));
+    p.cmd()
+        .args(["generate", "--exclude-tests"])
+        .assert()
+        .success();
+    let lock = p.lock();
+    assert!(!lock.contains("include-tests") && !lock.contains("gpt-4o-2024-08-06"));
+    p.generate();
+    assert!(!p.lock().contains("gpt-4o-2024-08-06"));
+    p.cmd().arg("verify").assert().success();
+    p.cmd()
+        .args(["generate", "--include-tests", "--exclude-tests"])
+        .assert()
+        .code(2);
 }
 
 #[test]
