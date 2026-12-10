@@ -18,12 +18,11 @@ use crate::lock::{
 use crate::packages::{self, PackageRef};
 use crate::rules::{Ecosystem, Language, RuleSet};
 
-/// Directories never entered, even when not ignored by `.gitignore`.
+/// Directories never entered, even when not ignored by `.gitignore`: always vendored or caches.
 const SKIPPED_DIRS: &[&str] = &[
     ".git",
     "node_modules",
     ".venv",
-    "venv",
     "__pycache__",
     ".mypy_cache",
     ".pytest_cache",
@@ -31,12 +30,21 @@ const SKIPPED_DIRS: &[&str] = &[
     ".tox",
     ".nox",
     "site-packages",
-    "target",
     ".next",
     ".nuxt",
     ".turbo",
-    ".cache",
 ];
+
+/// Whether the walker must not enter the directory `path`.
+fn skipped_dir(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    SKIPPED_DIRS.contains(&name)
+        // A virtualenv is recognised by `pyvenv.cfg`; build and cache dirs by `CACHEDIR.TAG`.
+        || (name == "venv" && path.join("pyvenv.cfg").is_file())
+        || (matches!(name, "target" | ".cache") && path.join("CACHEDIR.TAG").is_file())
+}
 
 /// Source files larger than this are skipped (minified bundles, generated code).
 const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
@@ -73,12 +81,11 @@ pub fn scan(root: &Path, rules: &RuleSet) -> Result<Lock> {
     let walker = ignore::WalkBuilder::new(root)
         .hidden(false)
         .require_git(false)
-        .filter_entry(|e| {
-            !(e.file_type().is_some_and(|t| t.is_dir())
-                && e.file_name()
-                    .to_str()
-                    .is_some_and(|n| SKIPPED_DIRS.contains(&n)))
-        })
+        // Results must not depend on the machine: no global, parent or per-clone ignore files.
+        .git_global(false)
+        .git_exclude(false)
+        .parents(false)
+        .filter_entry(|e| !(e.file_type().is_some_and(|t| t.is_dir()) && skipped_dir(e.path())))
         .build();
     for entry in walker {
         let entry = entry.map_err(|e| Error::invalid(root.display().to_string(), e.to_string()))?;
@@ -91,6 +98,10 @@ pub fn scan(root: &Path, rules: &RuleSet) -> Result<Lock> {
     let mut acc = Acc::default();
     for path in &paths {
         let Some(rel) = relative(root, path) else {
+            eprintln!(
+                "warning: skipped {}: path is not valid UTF-8",
+                path.display()
+            );
             continue;
         };
         file(&mut acc, rules, root, path, &rel)?;
@@ -105,23 +116,27 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
 }
 
 fn read_text(path: &Path, limit: u64) -> Option<String> {
+    let skip = |reason: &str| eprintln!("warning: skipped {}: {reason}", path.display());
     let meta = fs::metadata(path).ok()?;
     if meta.len() > limit {
+        skip("larger than the size limit");
         return None;
     }
     let bytes = fs::read(path).ok()?;
-    String::from_utf8(bytes).ok()
+    let text = String::from_utf8(bytes).ok();
+    if text.is_none() {
+        skip("not valid UTF-8");
+    }
+    text
 }
 
+/// Some(true): example env file (names only). Some(false): real env file, never read.
 fn is_env_file(name: &str) -> Option<bool> {
-    // Some(true): example env file (names only). Some(false): real env file, never read.
-    if name == ".env" || name.starts_with(".env.") || name.ends_with(".env") {
-        let example = ["example", "sample", "template", "dist", "defaults"]
-            .iter()
-            .any(|k| name.contains(k));
-        return Some(example);
-    }
-    None
+    let example = ["example", "sample", "template", "dist", "defaults"]
+        .iter()
+        .any(|k| name.ends_with(&format!(".env.{k}")));
+    (example || name == ".env" || name.starts_with(".env.") || name.ends_with(".env"))
+        .then_some(example)
 }
 
 fn file(acc: &mut Acc, rules: &RuleSet, root: &Path, path: &Path, rel: &str) -> Result<()> {
@@ -142,18 +157,15 @@ fn file(acc: &mut Acc, rules: &RuleSet, root: &Path, path: &Path, rel: &str) -> 
     let matches = rules.file_globs.matches(rel);
     if let Some(&i) = matches.first() {
         let rule = &rules.files[i];
-        if rule.directory {
-            let dir_rel = rel.rsplit_once('/').map_or("", |(d, _)| d);
+        let dir_rel = rel.rsplit_once('/').map_or("", |(d, _)| d);
+        // A root-level SKILL.md would fingerprint the whole project: hash just the file.
+        if rule.directory && !dir_rel.is_empty() {
             if !acc.files.contains_key(dir_rel) {
                 let (digest, _) = fingerprint(&root.join(dir_rel))?;
                 acc.files.insert(
                     dir_rel.to_owned(),
                     AiFile {
-                        path: if dir_rel.is_empty() {
-                            ".".to_owned()
-                        } else {
-                            dir_rel.to_owned()
-                        },
+                        path: dir_rel.to_owned(),
                         kind: rule.kind.clone(),
                         sha256: digest,
                     },
@@ -458,24 +470,23 @@ fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, code: &str, lang: Languag
     }
 }
 
-/// Removes user info, query string and fragment from a URL.
+/// Removes user info, query string and fragment from a URL of any scheme.
 #[must_use]
 pub fn sanitize_url(url: &str) -> String {
-    let url = url.split(['?', '#']).next().unwrap_or(url);
-    match url.split_once("://") {
-        Some((scheme, rest)) => {
-            let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
-            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-            if path.is_empty() {
-                format!("{scheme}://{host}")
-            } else {
-                format!("{scheme}://{host}/{path}")
-            }
-        }
-        None => url.to_owned(),
-    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.split(['?', '#']).next().unwrap_or(url).to_owned();
+    };
+    // User info goes first: a password may itself contain `#` or `?`.
+    let (authority, tail) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host_and_tail = format!(
+        "{}{tail}",
+        authority.rsplit_once('@').map_or(authority, |(_, h)| h)
+    );
+    let clean = host_and_tail.split(['?', '#']).next().unwrap_or_default();
+    format!("{scheme}://{clean}")
 }
 
+/// Whether a flag or variable name (`--api-key`, `OPENAI_API_KEY`) names a credential.
 fn is_secretish_flag(flag: &str) -> bool {
     let f = flag
         .trim_start_matches('-')
@@ -483,17 +494,18 @@ fn is_secretish_flag(flag: &str) -> bool {
         .replace('-', "_");
     [
         "token",
-        "key",
         "secret",
-        "password",
-        "passwd",
-        "auth",
-        "authorization",
+        "passw",
+        "apikey",
+        "credential",
         "cookie",
         "bearer",
     ]
     .iter()
-    .any(|k| f == *k || f.ends_with(&format!("_{k}")) || f.starts_with(&format!("{k}_")))
+    .any(|k| f.contains(k))
+        || ["key", "auth", "authorization"]
+            .iter()
+            .any(|k| f == *k || f.ends_with(&format!("_{k}")) || f.starts_with(&format!("{k}_")))
 }
 
 fn looks_like_secret(arg: &str) -> bool {
@@ -513,38 +525,151 @@ fn looks_like_secret(arg: &str) -> bool {
     .any(|p| arg.starts_with(p))
 }
 
-/// Replaces values of credential-like flags and secret-looking arguments with `<redacted>`.
+/// Applies [`sanitize_url`] to a URL embedded in an argument (`--url=https://u:p@h/x`).
+fn sanitize_embedded_url(arg: &str) -> String {
+    let Some(i) = arg.find("://") else {
+        return arg.to_owned();
+    };
+    let start = arg[..i]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
+        .map_or(0, |p| p + 1);
+    format!("{}{}", &arg[..start], sanitize_url(&arg[start..]))
+}
+
+/// What the next argument is, after a flag that takes a value.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    Plain,
+    /// Credential flag: the whole value goes.
+    Secret,
+    /// `-e NAME=value`: the name stays, the value goes.
+    Env,
+    /// `-H "Name: value"`: the header name stays, the value goes.
+    Header,
+    /// The scheme word of a header value (`Bearer`) is followed by the token.
+    HeaderScheme,
+}
+
+/// Redacts one value according to `kind`; returns the text and what comes next.
+fn redact_value(kind: Next, v: &str) -> (String, Next) {
+    match kind {
+        Next::Env => (
+            v.split_once('=')
+                .map_or_else(|| v.to_owned(), |(k, _)| format!("{k}=<redacted>")),
+            Next::Plain,
+        ),
+        Next::Header => match v.split_once(':') {
+            Some((name, "")) => (format!("{name}:"), Next::HeaderScheme),
+            Some((name, _)) => (format!("{name}: <redacted>"), Next::Plain),
+            None => ("<redacted>".to_owned(), Next::Plain),
+        },
+        _ => ("<redacted>".to_owned(), Next::Plain),
+    }
+}
+
+/// Replaces credentials in a command line with `<redacted>`: values of credential-like flags
+/// and `NAME=value` pairs, env and header values, secret-looking tokens and URL user info.
 #[must_use]
 pub fn redact_args(cmd: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    let mut redact_next = false;
+    let mut next = Next::Plain;
     for arg in cmd.split_whitespace() {
-        if redact_next {
+        if next == Next::HeaderScheme {
+            // `Authorization: Bearer <token>` arrives as `Bearer` and `<token>`.
+            let scheme = ["bearer", "basic", "token"].contains(&arg.to_lowercase().as_str());
             out.push("<redacted>".to_owned());
-            redact_next = false;
+            next = if scheme { Next::Secret } else { Next::Plain };
             continue;
         }
-        if arg.starts_with('-') {
-            if let Some((flag, _)) = arg.split_once('=') {
-                if is_secretish_flag(flag) {
-                    out.push(format!("{flag}=<redacted>"));
-                    continue;
-                }
-            } else if is_secretish_flag(arg) {
-                redact_next = true;
+        if next != Next::Plain {
+            let (text, after) = redact_value(next, arg);
+            out.push(text);
+            next = after;
+            continue;
+        }
+        let (flag, value) = arg
+            .split_once('=')
+            .map_or((arg, None), |(f, v)| (f, Some(v)));
+        let kind = match flag {
+            "-e" | "--env" => Next::Env,
+            "-H" | "--header" => Next::Header,
+            f if f.starts_with('-') && is_secretish_flag(f) => Next::Secret,
+            _ => Next::Plain,
+        };
+        if flag.starts_with('-') && kind != Next::Plain {
+            if let Some(v) = value {
+                let (text, after) = redact_value(kind, v);
+                out.push(format!("{flag}={text}"));
+                next = after;
+            } else {
+                out.push(arg.to_owned());
+                next = kind;
             }
-        } else if looks_like_secret(arg) {
+        } else if !flag.starts_with('-') && value.is_some() && is_secretish_flag(flag) {
+            out.push(format!("{flag}=<redacted>"));
+        } else if !arg.starts_with('-') && looks_like_secret(arg) {
             out.push("<redacted>".to_owned());
-            continue;
+        } else {
+            out.push(sanitize_embedded_url(arg));
         }
-        out.push(arg.to_owned());
     }
     out.join(" ")
 }
 
+/// Flags whose value is the package to run (`npx -p pkg`, `uvx --from pkg`).
+const PACKAGE_FLAGS: &[&str] = &["-p", "--package", "--from"];
+/// Other launcher flags that take a separate value, which is never the package.
+const VALUE_FLAGS: &[&str] = &[
+    "--registry",
+    "--python",
+    "--with",
+    "--index-url",
+    "--extra-index-url",
+    "-c",
+    "--call",
+];
+/// `docker run` flags that take a separate value; the others are boolean.
+const DOCKER_VALUE_FLAGS: &[&str] = &[
+    "-e",
+    "--env",
+    "--env-file",
+    "-v",
+    "--volume",
+    "--mount",
+    "--name",
+    "--network",
+    "--net",
+    "-p",
+    "--publish",
+    "-w",
+    "--workdir",
+    "-u",
+    "--user",
+    "--entrypoint",
+    "-l",
+    "--label",
+    "--platform",
+    "--add-host",
+    "--cap-add",
+    "-m",
+    "--memory",
+    "--restart",
+    "-h",
+    "--hostname",
+];
+
 /// Package and version launched by an MCP command (`npx -y pkg@1.2.3`, `uvx pkg==1.0`, `docker run img:tag`).
 #[must_use]
 pub fn launch_package(cmd: &str) -> (Option<String>, Option<String>) {
+    // Never let a credential become the "package": resolve on the redacted command line.
+    let (package, version) = launch_package_of(&redact_args(cmd));
+    if package.as_deref().is_some_and(|p| p.contains("<redacted>")) {
+        return (None, None);
+    }
+    (package, version)
+}
+
+fn launch_package_of(cmd: &str) -> (Option<String>, Option<String>) {
     let mut words = cmd.split_whitespace();
     let Some(first) = words.next() else {
         return (None, None);
@@ -556,8 +681,29 @@ pub fn launch_package(cmd: &str) -> (Option<String>, Option<String>) {
         .trim_end_matches(".cmd")
         .trim_end_matches(".exe");
     let rest: Vec<&str> = words.collect();
-    let skip = |w: &&str| w.starts_with('-') || matches!(*w, "dlx" | "run" | "exec" | "x" | "tool");
-    let pick = || rest.iter().find(|w| !skip(w)).copied();
+    let is_uv = matches!(launcher, "uvx" | "uv");
+    let pick = || {
+        let mut i = 0;
+        while i < rest.len() {
+            let w = rest[i];
+            if let Some((f, v)) = w.split_once('=')
+                && PACKAGE_FLAGS.contains(&f)
+            {
+                return Some(v);
+            }
+            if PACKAGE_FLAGS.contains(&w) && !(is_uv && w == "-p") {
+                return rest.get(i + 1).copied();
+            }
+            if w.starts_with('-') {
+                i += 1 + usize::from(VALUE_FLAGS.contains(&w) || is_uv && w == "-p");
+            } else if matches!(w, "dlx" | "run" | "exec" | "x" | "tool") {
+                i += 1;
+            } else {
+                return Some(w);
+            }
+        }
+        None
+    };
     match launcher {
         "npx" | "bunx" | "pnpm" | "yarn" | "bun" | "pnpx" => {
             let Some(spec) = pick() else {
@@ -580,11 +726,21 @@ pub fn launch_package(cmd: &str) -> (Option<String>, Option<String>) {
             (Some(spec.to_owned()), None)
         }
         "docker" | "podman" => {
-            let image = rest
+            let args = rest
                 .iter()
-                .rev()
-                .find(|w| !w.starts_with('-') && w.contains(['/', ':', '@']))
-                .copied();
+                .position(|w| *w == "run")
+                .map_or(&rest[..], |i| &rest[i + 1..]);
+            let mut i = 0;
+            let mut image = None;
+            while i < args.len() {
+                let w = args[i];
+                if w.starts_with('-') {
+                    i += 1 + usize::from(DOCKER_VALUE_FLAGS.contains(&w));
+                } else {
+                    image = Some(w);
+                    break;
+                }
+            }
             match image {
                 Some(img) => match img
                     .split_once('@')
@@ -600,10 +756,36 @@ pub fn launch_package(cmd: &str) -> (Option<String>, Option<String>) {
     }
 }
 
+/// Removes commas that precede `}` or `]` outside strings.
+fn strip_trailing_commas(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len());
+    let (mut in_str, mut escaped) = (false, false);
+    for (i, &c) in chars.iter().enumerate() {
+        if in_str {
+            in_str = c != '"' || escaped;
+            escaped = c == '\\' && !escaped;
+        } else if c == '"' {
+            in_str = true;
+        } else if c == ','
+            && chars[i + 1..]
+                .iter()
+                .find(|n| !n.is_whitespace())
+                .is_some_and(|n| matches!(n, '}' | ']'))
+        {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn mcp_config(acc: &mut Acc, rel: &str, text: &str) {
-    // JSONC: blank comments with the TypeScript lexer first.
-    let code = lex(text, Language::Typescript).code;
+    // JSONC: drop the BOM, blank comments with the TypeScript lexer, then trailing commas.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let code = strip_trailing_commas(&lex(text, Language::Typescript).code);
     let Ok(doc) = serde_json::from_str::<Value>(&code) else {
+        eprintln!("warning: skipped MCP servers in {rel}: not valid JSON");
         return;
     };
     let servers = ["mcpServers", "servers", "context_servers"]
@@ -757,15 +939,33 @@ fn normalize_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Offset of the first code after `from` once blank lines and further decorators are skipped.
+fn after_decorators(lexed: &Lexed, from: usize) -> usize {
+    let code = &lexed.code;
+    let mut pos = from;
+    loop {
+        pos += code[pos..].len() - code[pos..].trim_start().len();
+        if !code[pos..].starts_with('@') {
+            return pos;
+        }
+        let line_end = code[pos..].find('\n').map_or(code.len(), |i| pos + i);
+        let call = code[pos..line_end].find('(').map(|i| pos + i);
+        pos = call
+            .and_then(|open| closing(lexed, open))
+            .map_or(line_end, |close| close + 1);
+    }
+}
+
 fn python_tool(
     lexed: &Lexed,
     start: usize,
     end: usize,
     named: Option<String>,
 ) -> Option<(String, Vec<String>, String)> {
-    let def = Regex::new(r"\b(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(").expect("valid regex");
-    let c = def.captures(&lexed.code[end..])?;
-    let open = end + c.get(0)?.end() - 1;
+    let def = Regex::new(r"^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(").expect("valid regex");
+    let def_at = after_decorators(lexed, end);
+    let c = def.captures(&lexed.code[def_at..])?;
+    let open = def_at + c.get(0)?.end() - 1;
     let close = closing(lexed, open)?;
     let colon = lexed.code[close..].find(':')? + close;
     let mut params = Vec::new();
@@ -1030,6 +1230,187 @@ mod tests {
         assert_eq!(
             redact_args("srv --token abc --api-key=sk-1 ghp_123 --verbose"),
             "srv --token <redacted> --api-key=<redacted> <redacted> --verbose"
+        );
+    }
+
+    #[test]
+    fn urls_lose_userinfo_before_anything_else() {
+        assert_eq!(sanitize_url("https://u:p#ss@host/x?a=b"), "https://host/x");
+        assert_eq!(
+            sanitize_url("postgresql://user:pw@db:5432/x"),
+            "postgresql://db:5432/x"
+        );
+        assert_eq!(
+            sanitize_url("git+https://tok@github.com/o/r#v1"),
+            "git+https://github.com/o/r"
+        );
+        assert_eq!(sanitize_url("https://h/@scope/pkg"), "https://h/@scope/pkg");
+    }
+
+    #[test]
+    fn env_header_and_url_arguments_are_redacted() {
+        assert_eq!(
+            redact_args("docker run -e OPENAI_API_KEY=sk-proj-X -e PLAIN --env A_TOKEN=zz img"),
+            "docker run -e OPENAI_API_KEY=<redacted> -e PLAIN --env A_TOKEN=<redacted> img"
+        );
+        assert_eq!(
+            redact_args("srv --apikey abc --password=p DB_PASSWORD=hunter2 HOME=/x"),
+            "srv --apikey <redacted> --password=<redacted> DB_PASSWORD=<redacted> HOME=/x"
+        );
+        assert_eq!(
+            redact_args("mcp-remote https://u:pw@h/sse?k=1 --db postgresql://user:pw@db/x"),
+            "mcp-remote https://h/sse --db postgresql://db/x"
+        );
+        assert_eq!(
+            redact_args("x -H Authorization: Bearer sk-live-1 --flag"),
+            "x -H Authorization: <redacted> <redacted> --flag"
+        );
+        assert_eq!(
+            redact_args("x --header=X-Api-Key:abc y"),
+            "x --header=X-Api-Key: <redacted> y"
+        );
+    }
+
+    #[test]
+    fn docker_image_skips_flag_values() {
+        assert_eq!(
+            launch_package(
+                "docker run -i --rm -e K -v a:b --name n --network x ghcr.io/x/srv:1.2 --config /etc/cfg"
+            ),
+            (Some("ghcr.io/x/srv".into()), Some("1.2".into()))
+        );
+        assert_eq!(
+            launch_package("podman run alpine"),
+            (Some("alpine".into()), None)
+        );
+    }
+
+    #[test]
+    fn a_credential_is_never_the_package() {
+        assert_eq!(launch_package("docker run --apikey LEAK img"), (None, None));
+    }
+
+    #[test]
+    fn launcher_flag_values_are_not_the_package() {
+        let want = (Some("pkg".into()), Some("1.0.0".into()));
+        assert_eq!(
+            launch_package("npx -y --registry https://r.example.com pkg@1.0.0"),
+            want
+        );
+        assert_eq!(launch_package("npx -p pkg@1.0.0 other-bin"), want);
+        assert_eq!(
+            launch_package("uvx --from pkg==1.0.0 tool"),
+            (Some("pkg".into()), Some("1.0.0".into()))
+        );
+        assert_eq!(
+            launch_package("uvx --python 3.12 --with x pkg==1.0.0"),
+            (Some("pkg".into()), Some("1.0.0".into()))
+        );
+    }
+
+    #[test]
+    fn skipped_dirs_depend_on_markers() {
+        let d = tempfile::tempdir().unwrap();
+        let mk = |n: &str, marker: Option<&str>| {
+            let p = d.path().join(n);
+            fs::create_dir_all(&p).unwrap();
+            if let Some(m) = marker {
+                fs::write(p.join(m), "").unwrap();
+            }
+            p
+        };
+        assert!(skipped_dir(&mk("node_modules", None)));
+        assert!(skipped_dir(&mk("venv", Some("pyvenv.cfg"))));
+        let plain = d.path().join("plain");
+        fs::create_dir_all(plain.join("venv")).unwrap();
+        assert!(!skipped_dir(&plain.join("venv")));
+        assert!(!skipped_dir(&mk("target", None)));
+        fs::write(d.path().join("target/CACHEDIR.TAG"), "").unwrap();
+        assert!(skipped_dir(&d.path().join("target")));
+        assert!(!skipped_dir(&mk(".cache", None)));
+    }
+
+    #[test]
+    fn walker_ignores_global_and_parent_gitignore() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join(".gitignore"), "*.py\n").unwrap();
+        let root = d.path().join("proj");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("a.py"), "import anthropic\n").unwrap();
+        let rules = RuleSet::embedded().unwrap();
+        let lock = scan(&root, &rules).unwrap();
+        assert!(
+            lock.components
+                .iter()
+                .any(|c| c.id == "anthropic-sdk-python")
+        );
+    }
+
+    #[test]
+    fn env_files_only_read_exact_example_names() {
+        for n in [
+            ".env.example",
+            ".env.sample",
+            ".env.template",
+            ".env.dist",
+            ".env.defaults",
+            "api.env.example",
+        ] {
+            assert_eq!(is_env_file(n), Some(true), "{n}");
+        }
+        for n in [
+            ".env",
+            ".env.distribution",
+            ".env.sample.local",
+            "prod.env",
+            ".env.local",
+            ".env.examples",
+        ] {
+            assert_eq!(is_env_file(n), Some(false), "{n}");
+        }
+        assert_eq!(is_env_file("env.py"), None);
+    }
+
+    #[test]
+    fn read_text_skips_oversized_and_non_utf8() {
+        let d = tempfile::tempdir().unwrap();
+        let big = d.path().join("big.py");
+        fs::write(&big, "x".repeat(20)).unwrap();
+        assert_eq!(read_text(&big, 10), None);
+        assert!(read_text(&big, 100).is_some());
+        let bad = d.path().join("bad.py");
+        fs::write(&bad, [0xff, 0xfe, 0x41]).unwrap();
+        assert_eq!(read_text(&bad, 100), None);
+    }
+
+    #[test]
+    fn mcp_config_accepts_bom_comments_and_trailing_commas() {
+        let text = "\u{feff}{\n // c\n \"mcpServers\": {\"a\": {\"command\": \"npx\", \"args\": [\"-y\", \"p@1\",],},},\n \"s\": \"x,}\",\n}";
+        let mut acc = Acc::default();
+        mcp_config(&mut acc, ".mcp.json", text);
+        assert_eq!(acc.mcp.len(), 1);
+        assert_eq!(acc.mcp[0].package.as_deref(), Some("p"));
+        assert_eq!(
+            strip_trailing_commas(r#"{"s": ",}", "t": [1,]}"#),
+            r#"{"s": ",}", "t": [1]}"#
+        );
+    }
+
+    #[test]
+    fn python_tool_needs_the_def_right_after_the_decorators() {
+        let rules = RuleSet::embedded().unwrap();
+        let tools = |src: &str| {
+            let mut acc = Acc::default();
+            source(&mut acc, &rules, "a.py", src, Language::Python);
+            acc.tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            tools("@agent.tool\n@other(\n  x=1,\n)\n\n# c\nasync def real(a):\n    pass\n"),
+            ["real"]
+        );
+        assert_eq!(
+            tools("@agent.tool\nclass K:\n    pass\n\ndef later(a):\n    pass\n").len(),
+            0
         );
     }
 }

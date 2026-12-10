@@ -437,3 +437,148 @@ fn rules_command_lists_frameworks() {
         .success()
         .stdout(contains("pydantic-ai").and(contains("vercel-ai-sdk")));
 }
+
+fn write_in(p: &Project, rel: &str, text: &str) {
+    let path = p.path(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn empty_project() -> Project {
+    Project {
+        dir: tempfile::tempdir().unwrap(),
+    }
+}
+
+#[test]
+fn mcp_command_arguments_never_leak_credentials() {
+    let p = empty_project();
+    write_in(
+        &p,
+        ".mcp.json",
+        r#"{"mcpServers": {
+  "a": {"command": "docker", "args": ["run", "-i", "-e", "OPENAI_API_KEY=sk-proj-LEAK1", "--apikey", "LEAK2", "https://u:LEAK3@h/sse", "-H", "Authorization:", "Bearer", "LEAK4", "img"]},
+  "b": {"command": "npx", "args": ["mcp-remote", "postgresql://user:LEAK5@db/x"]}
+}}"#,
+    );
+    p.generate();
+    let lock = p.lock();
+    for leak in ["LEAK1", "LEAK2", "LEAK3", "LEAK4", "LEAK5", "sk-proj"] {
+        assert!(!lock.contains(leak), "{leak} leaked into ai.lock");
+    }
+    assert!(lock.contains("OPENAI_API_KEY=<redacted>"));
+    assert!(lock.contains("https://h/sse"));
+}
+
+#[test]
+fn launchers_resolve_package_past_flag_values() {
+    let p = empty_project();
+    write_in(
+        &p,
+        ".mcp.json",
+        r#"{"mcpServers": {
+  "d": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "K", "ghcr.io/x/srv:1.2", "--config", "/etc/cfg"]},
+  "n": {"command": "npx", "args": ["-y", "--registry", "https://r.example.com", "pkg@1.0.0"]}
+}}"#,
+    );
+    p.generate();
+    let lock = p.lock();
+    assert!(lock.contains("package = \"ghcr.io/x/srv\""), "{lock}");
+    assert!(lock.contains("version = \"1.2\""));
+    assert!(lock.contains("package = \"pkg\""));
+    assert!(lock.contains("version = \"1.0.0\""));
+}
+
+#[test]
+fn root_skill_does_not_fingerprint_the_project_and_verify_converges() {
+    let p = empty_project();
+    write_in(&p, "SKILL.md", "# skill\n");
+    write_in(&p, "src/app.py", "import anthropic\n");
+    write_in(&p, "skills/s/SKILL.md", "# nested\n");
+    write_in(&p, "skills/s/ref.txt", "ref\n");
+    p.generate();
+    let lock = p.lock();
+    assert!(!lock.contains("path = \".\""), "{lock}");
+    assert!(lock.contains("path = \"SKILL.md\""));
+    assert!(lock.contains("path = \"skills/s\""));
+    p.cmd().arg("verify").assert().code(0);
+    // The lock file lives in the root and must not feed its own hash.
+    p.generate();
+    p.cmd().arg("verify").assert().code(0);
+}
+
+#[test]
+fn machine_gitignore_does_not_change_the_lock() {
+    let p = empty_project();
+    write_in(&p, "src/app.py", "import anthropic\n");
+    p.cmd().arg("generate").assert().success();
+    let clean = p.lock();
+    assert!(clean.contains("anthropic"));
+    let home = tempfile::tempdir().unwrap();
+    write_in_dir(home.path(), ".config/git/ignore", "*.py\n");
+    write_in_dir(home.path(), ".gitignore_global", "*.py\n");
+    write_in_dir(
+        home.path(),
+        ".gitconfig",
+        &format!(
+            "[core]\n\texcludesFile = {}\n",
+            home.path().join(".gitignore_global").display()
+        ),
+    );
+    p.cmd()
+        .arg("generate")
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join(".config"))
+        .assert()
+        .success();
+    assert_eq!(p.lock(), clean);
+}
+
+fn write_in_dir(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn jsonc_mcp_config_parses_and_broken_one_warns() {
+    let p = empty_project();
+    write_in(
+        &p,
+        ".mcp.json",
+        "\u{feff}{\n // servers\n \"mcpServers\": {\"a\": {\"command\": \"npx\", \"args\": [\"-y\", \"p@1\",],},},\n}",
+    );
+    write_in(&p, ".cursor/mcp.json", "{ \"mcpServers\": ");
+    p.cmd()
+        .arg("generate")
+        .assert()
+        .success()
+        .stderr(contains(".cursor/mcp.json").and(contains("warning")));
+    assert!(p.lock().contains("package = \"p\""));
+}
+
+#[test]
+fn only_example_env_files_are_read() {
+    let p = empty_project();
+    write_in(&p, ".env.example", "ANTHROPIC_API_KEY=\n");
+    write_in(&p, ".env.distribution", "OPENAI_API_KEY=sk-x\n");
+    write_in(&p, ".env.sample.local", "GROQ_API_KEY=x\n");
+    write_in(&p, "prod.env", "MISTRAL_API_KEY=x\n");
+    p.generate();
+    let lock = p.lock();
+    assert!(lock.contains("ANTHROPIC_API_KEY"));
+    for n in ["OPENAI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY"] {
+        assert!(!lock.contains(n), "{n} read from a real env file");
+    }
+}
+
+#[test]
+fn skipped_files_are_reported_on_stderr() {
+    let p = empty_project();
+    fs::write(p.path("bad.py"), [0xff, 0xfe, 0x41]).unwrap();
+    p.cmd()
+        .arg("generate")
+        .assert()
+        .success()
+        .stderr(contains("warning: skipped").and(contains("bad.py")));
+}
