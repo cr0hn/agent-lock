@@ -270,7 +270,9 @@ fn eco_of(lang: Language) -> Ecosystem {
 }
 
 fn source(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lang: Language) {
-    let lexed = lex(text, lang);
+    // Windows line endings would break `$` anchors and change declaration hashes.
+    let text = text.replace("\r\n", "\n");
+    let lexed = lex(&text, lang);
     let code = &lexed.code;
     let mut ai = false;
     for r in rules

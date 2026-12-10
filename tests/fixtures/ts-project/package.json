@@ -1,0 +1,6 @@
+{
+  "name": "support-bot-ts",
+  "private": true,
+  "type": "module",
+  "dependencies": {"@anthropic-ai/sdk": "^1.19.0", "ai": "^7.1.4", "zod": "^4.6.7"}
+}
