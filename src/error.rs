@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 /// Every failure the library can report. All of them map to exit code 2 in the CLI.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// A file could not be read or written.
     #[error("{path}: {source}")]

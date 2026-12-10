@@ -276,6 +276,7 @@ fn multiple_agents_from_multiple_manifests_and_stdin() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // one table of cases
 fn invalid_inputs_exit_2_with_a_useful_message() {
     let p = Project::new();
     p.generate("manifest.json");
@@ -335,6 +336,24 @@ fn invalid_inputs_exit_2_with_a_useful_message() {
         (
             Box::new(|m| agent(m)["skills"][0]["path"] = json!("missing-dir")),
             "skill `triage`",
+        ),
+        (
+            Box::new(|m| {
+                agent(m)["guardrails"][0]["config"]["servers"] = json!([{"token": "sk-abc"}]);
+            }),
+            "looks like a credential",
+        ),
+        (
+            Box::new(|m| agent(m)["mcp"][1]["server"] = json!("https://h/mcp?api_key=sk-live-1")),
+            "looks like a credential",
+        ),
+        (
+            Box::new(|m| agent(m)["mcp"][0]["server"] = json!("npx srv --token sk-live-2")),
+            "looks like a credential",
+        ),
+        (
+            Box::new(|m| agent(m)["prompts"][0]["path"] = json!("../outside.txt")),
+            "stay inside it",
         ),
     ];
     for (i, (mutate, expected)) in cases.iter().enumerate() {
@@ -520,4 +539,85 @@ fn published_schemas_match_the_code() {
             "schemas/{file} is stale; run `cargo run -q -- schema {doc} > schemas/{file}`"
         );
     }
+}
+
+#[test]
+fn required_names_without_properties_are_a_change() {
+    let p = Project::new();
+    let mut m = p.manifest();
+    agent(&mut m)["tools"][0]["input_schema"] =
+        json!({"type": "object", "additionalProperties": true});
+    p.write_manifest("m.json", &m);
+    p.generate("m.json");
+    agent(&mut m)["tools"][0]["input_schema"]["required"] = json!(["q"]);
+    p.write_manifest("m.json", &m);
+    p.cmd()
+        .args(["verify", "-m", "m.json"])
+        .assert()
+        .code(1)
+        .stdout(contains("input: `q` changed from optional to required"));
+}
+
+#[test]
+fn equivalent_numbers_and_paths_produce_the_same_lock() {
+    let p = Project::new();
+    p.generate("manifest.json");
+    let mut m = p.manifest();
+    agent(&mut m)["model"]["options"]["temperature"] = json!(0.0);
+    agent(&mut m)["prompts"][0]["path"] = json!("./prompts//system.md");
+    agent(&mut m)["skills"][0]["path"] = json!("skills/triage/");
+    p.write_manifest("m.json", &m);
+    p.cmd().args(["verify", "-m", "m.json"]).assert().code(0);
+}
+
+#[test]
+fn closed_stdout_keeps_the_exit_code() {
+    let p = Project::new();
+    p.generate("manifest.json");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader); // every write to stdout now fails with a broken pipe
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_agent-lock"))
+        .current_dir(p.dir.path())
+        .arg("audit")
+        .stdout(writer)
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "a closed pipe must not panic (exit 101)"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_permissions_are_kept_and_new_locks_are_readable() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let p = Project::new();
+    p.generate("manifest.json");
+    let mode = |f: &str| fs::metadata(p.path(f)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode("agent.lock.json"), 0o644);
+    fs::set_permissions(p.path("agent.lock.json"), fs::Permissions::from_mode(0o664)).unwrap();
+    p.generate("manifest.changed.json");
+    assert_eq!(mode("agent.lock.json"), 0o664);
+}
+
+#[cfg(unix)]
+#[test]
+fn special_files_in_a_skill_are_rejected_not_read() {
+    let p = Project::new();
+    let fifo = p.path("skills/triage/pipe");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    p.cmd()
+        .args(["generate", "-m", "manifest.json"])
+        .timeout(std::time::Duration::from_secs(10))
+        .assert()
+        .code(2)
+        .stderr(contains("unsupported file type"));
 }

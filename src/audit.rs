@@ -8,6 +8,7 @@ use crate::manifest::Component;
 /// How an entry is pinned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Coverage {
     /// The lock holds a digest or the full normalized content.
     Content,

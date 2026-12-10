@@ -12,6 +12,7 @@ use crate::schema::{self, compact};
 /// Kind of change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ChangeKind {
     /// Present only in the new side.
     Added,

@@ -21,6 +21,7 @@ pub const MANIFEST_VERSION: u32 = 1;
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Component {
     /// Model provider, identifier and inference options.
     Model,

@@ -5,17 +5,61 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 /// Puts a JSON Schema in canonical form: sorts `required` and `type` arrays,
-/// whose order carries no meaning. Object keys are sorted by serialization.
+/// whose order carries no meaning (except inside data keywords such as `default`
+/// or `enum`), and normalizes integral floats. Object keys are sorted by serialization.
 #[must_use]
-pub fn canonicalize(mut schema: Value) -> Value {
+pub fn canonicalize(schema: Value) -> Value {
+    let mut schema = canonicalize_numbers(schema);
     canon(&mut schema);
     schema
 }
+
+/// Normalizes numbers in every value of a map (see [`canonicalize`]).
+#[must_use]
+pub fn normalize_map(map: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    match canonicalize_numbers(Value::Object(map)) {
+        Value::Object(m) => m,
+        _ => unreachable!("an object stays an object"),
+    }
+}
+
+/// Writes floats with no fractional part as integers (`0.0` -> `0`), at any depth,
+/// so exporters that print numbers differently produce the same lock.
+#[must_use]
+pub fn canonicalize_numbers(mut v: Value) -> Value {
+    numbers(&mut v);
+    v
+}
+
+fn numbers(v: &mut Value) {
+    match v {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64()
+                && n.is_f64()
+                && f.fract() == 0.0
+                && f.abs() < 9_007_199_254_740_992.0
+            {
+                #[allow(clippy::cast_possible_truncation)] // integral and within 2^53
+                let i = f as i64;
+                *v = Value::from(i);
+            }
+        }
+        Value::Object(m) => m.values_mut().for_each(numbers),
+        Value::Array(a) => a.iter_mut().for_each(numbers),
+        _ => {}
+    }
+}
+
+/// Keywords whose value is data, not a subschema: never rewritten.
+const DATA_KEYWORDS: &[&str] = &["default", "const", "examples", "enum", "example"];
 
 fn canon(v: &mut Value) {
     match v {
         Value::Object(map) => {
             for (k, child) in map.iter_mut() {
+                if DATA_KEYWORDS.contains(&k.as_str()) {
+                    continue;
+                }
                 if matches!(k.as_str(), "required" | "type")
                     && let Value::Array(items) = child
                     && items.iter().all(Value::is_string)
@@ -118,6 +162,21 @@ fn walk(prefix: &str, old: &Value, new: &Value, out: &mut Vec<SchemaChange>) {
             (None, None) => unreachable!("name comes from one of the maps"),
         }
     }
+    for name in oreq.symmetric_difference(&nreq) {
+        if op.contains_key(*name) || np.contains_key(*name) {
+            continue;
+        }
+        let loc = join(prefix, name);
+        let (before, after) = if nreq.contains(name) {
+            ("optional", "required")
+        } else {
+            ("required", "optional")
+        };
+        out.push(SchemaChange {
+            message: format!("`{loc}` changed from {before} to {after}"),
+            location: loc,
+        });
+    }
     let keys: BTreeSet<&String> = o.keys().chain(n.keys()).collect();
     for key in keys {
         if matches!(key.as_str(), "properties" | "required") {
@@ -206,6 +265,25 @@ mod tests {
                 "`d` added (required)",
             ]
         );
+    }
+
+    #[test]
+    fn required_without_properties_is_reported() {
+        let old = json!({"type": "object"});
+        let new = json!({"type": "object", "required": ["q"]});
+        assert_eq!(
+            messages(&old, &new),
+            ["`q` changed from optional to required"]
+        );
+    }
+
+    #[test]
+    fn data_keywords_are_left_alone_and_numbers_normalized() {
+        let s =
+            canonicalize(json!({"default": {"type": ["b", "a"]}, "maximum": 1.0, "minimum": 0.5}));
+        assert_eq!(s["default"]["type"], json!(["b", "a"]));
+        assert_eq!(s["maximum"].to_string(), "1");
+        assert_eq!(s["minimum"].to_string(), "0.5");
     }
 
     #[test]

@@ -80,7 +80,7 @@ cargo install --locked --path .
 
 | Command | What it does | Exit codes |
 |---|---|---|
-| `agent-lock generate -m FILE...` | Validates the manifests, then writes the lock atomically (temp file + rename). Leaves the file untouched if nothing changed. | 0 ok, 2 error |
+| `agent-lock generate -m FILE...` | Validates the manifests, then writes the lock atomically (temp file + rename, keeping the file's permissions). Leaves the file untouched if nothing changed. | 0 ok, 2 error |
 | `agent-lock verify -m FILE...` | Compares the manifests with the lock. **Never writes.** Prints the diff on mismatch. | 0 match, 1 differences, 2 invalid input/lock or missing required evidence |
 | `agent-lock diff -m FILE...` | Lock vs current manifests. | 0, 2 on error |
 | `agent-lock diff OLD NEW` | Two lockfiles (base branch vs pull request). Reads only the two files: no SDK, no manifests. | 0, 2 on error |
@@ -123,7 +123,9 @@ changing the lock format.
 
 The manifest has explicit fields only and rejects unknown ones, so headers, environment maps
 and SDK objects cannot be serialized by accident. Keys that look like credentials inside
-`options` and `config` are rejected, and so are URLs with embedded credentials. Prompt `text`
+`options` and `config` are rejected, and so are credentials in MCP server references
+(URL userinfo, `?api_key=`, `--token`). These checks look at key names, not values: they stop
+accidents, they are not a secret scanner. Prompt `text`
 is hashed and never stored. The CLI never reads environment variables. Tests cover all of this.
 
 ## Examples

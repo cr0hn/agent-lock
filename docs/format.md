@@ -34,7 +34,9 @@ General rules:
 - Ids are non-empty strings without control characters. Agent ids are unique across all
   manifests of one run; item ids are unique inside their component.
 - Relative paths (`path`, `catalog_path`) resolve against `--root` (default: the current
-  directory). Absolute paths are rejected. `\` is normalized to `/`.
+  directory). Absolute paths and `..` segments are rejected. Paths are normalized before
+  being stored: `\` becomes `/`, and `.` segments, repeated and trailing slashes are dropped
+  (`./prompts//a.md` is stored as `prompts/a.md`).
 - **Absent is not empty.** A component that is missing from the agent is recorded as
   unresolved with the reason `not provided by the exporter`. `[]` means "captured, and
   there are none". To say why something cannot be captured, put it in
@@ -45,7 +47,10 @@ General rules:
   are rejected: `api_key`, `apikey`, `password`, `passwd`, `secret`, `token`, `access_token`,
   `refresh_token`, `auth_token`, `bearer_token`, `client_secret`, `authorization`, `cookie`,
   `private_key`, `headers`, `env`, and any key ending in `_` plus one of them
-  (compared lowercase, `-` read as `_`). MCP server URLs with `user:pass@` are rejected.
+  (compared lowercase, `-` read as `_`), including inside arrays. In an MCP `server`
+  reference, `user:pass@` in a URL, credential-like query parameters (`?api_key=`) and
+  command-line flags (`--token x`, `--api-key=x`) are rejected with the same key list.
+  This is a guard against accidents, not a secret scanner: values are not inspected.
 
 Components:
 
@@ -103,9 +108,12 @@ The same semantic input always produces the same bytes:
 3. Collections whose order is meaningless are sorted by `id`: `skills`, `tools`, `mcp`,
    `permissions`, MCP catalog tools, agents (object keys).
 4. Collections whose order is configuration keep the input order: `prompts`, `guardrails`.
-5. JSON Schemas: `required` and `type` arrays are sorted and deduplicated. Nothing else
+5. JSON Schemas: `required` and `type` arrays are sorted and deduplicated, except inside
+   data keywords (`default`, `const`, `enum`, `examples`, `example`). Nothing else
    (e.g. `enum` order) is touched.
-6. No timestamps, tool version, absolute paths, hostnames or environment data.
+6. Numbers in schemas, `options`, `config` and MCP annotations: a float with no fractional
+   part is written as an integer (`0.0` becomes `0`). Other numbers are kept as given.
+7. No timestamps, tool version, absolute paths, hostnames or environment data.
 
 ### Skill fingerprint
 
@@ -114,6 +122,7 @@ For a skill `path`:
 - A file is hashed alone and listed under its own file name.
 - A directory is walked recursively. Entries whose name starts with `.` (e.g. `.git`,
   `.DS_Store`), `__pycache__` and `node_modules` are skipped, with their contents.
+- Other special files (FIFOs, sockets, devices) are an error: they are never read.
 - Symbolic links are **never followed**. A link is recorded as
   `symlink:<sha256 of the link target text>`, so retargeting it is a change but its target's
   content is not read (and cannot escape the root).

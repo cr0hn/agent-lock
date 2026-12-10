@@ -87,10 +87,16 @@ fn walk(dir: &Path, prefix: &str, out: &mut BTreeMap<String, String>) -> Result<
         }
         let rel = format!("{prefix}{name}");
         let meta = fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
-        if meta.is_dir() {
+        let kind = meta.file_type();
+        if kind.is_dir() {
             walk(&path, &format!("{rel}/"), out)?;
-        } else {
+        } else if kind.is_file() || kind.is_symlink() {
             out.insert(rel, entry_value(&path, &meta)?);
+        } else {
+            return Err(Error::invalid(
+                path.display().to_string(),
+                "unsupported file type (only regular files, directories and symlinks)",
+            ));
         }
     }
     Ok(())

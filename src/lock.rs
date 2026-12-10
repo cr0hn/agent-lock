@@ -293,22 +293,56 @@ impl Lock {
 
     /// Writes the lock atomically (temp file in the same directory, then rename).
     /// Returns `false` and leaves the file untouched when its bytes are already identical.
+    /// A symlinked lock path is resolved and its target replaced; existing permissions are kept.
     pub fn write(&self, path: &Path) -> Result<bool> {
         let bytes = self.to_canonical_bytes();
         if fs::read(path).is_ok_and(|current| current == bytes) {
             return Ok(false);
         }
+        let resolved;
+        let path = if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+            resolved = fs::canonicalize(path).map_err(|e| Error::io(path, e))?;
+            resolved.as_path()
+        } else {
+            path
+        };
         let dir = match path.parent() {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
         };
         let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| Error::io(dir, e))?;
+        let perms = match fs::metadata(path) {
+            Ok(m) => Some(m.permissions()),
+            Err(_) => default_permissions(),
+        };
+        if let Some(perms) = perms {
+            tmp.as_file()
+                .set_permissions(perms)
+                .map_err(|e| Error::io(tmp.path(), e))?;
+        }
         tmp.write_all(&bytes)
             .and_then(|()| tmp.as_file().sync_all())
             .map_err(|e| Error::io(tmp.path(), e))?;
         tmp.persist(path).map_err(|e| Error::io(path, e.error))?;
+        // Make the rename durable; not supported on every platform, so best effort.
+        if let Ok(d) = fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
         Ok(true)
     }
+}
+
+/// A committed file must be readable by other users (CI runners); temp files start at 0600.
+#[cfg(unix)]
+#[allow(clippy::unnecessary_wraps)] // same signature as the non-unix variant
+fn default_permissions() -> Option<fs::Permissions> {
+    use std::os::unix::fs::PermissionsExt as _;
+    Some(fs::Permissions::from_mode(0o644))
+}
+
+#[cfg(not(unix))]
+fn default_permissions() -> Option<fs::Permissions> {
+    None
 }
 
 struct Ctx<'a> {
@@ -335,15 +369,24 @@ impl Ctx<'_> {
     }
 
     fn rel_path(&self, what: &str, rel: &str) -> Result<String> {
-        let normalized = rel.replace('\\', "/");
-        let p = Path::new(&normalized);
-        if normalized.is_empty()
-            || p.components()
-                .any(|c| matches!(c, PathComponent::RootDir | PathComponent::Prefix(_)))
-        {
-            return Err(self.err(what, format!("path `{rel}` must be relative to the root")));
+        let slashed = rel.replace('\\', "/");
+        let mut parts = Vec::new();
+        for c in Path::new(&slashed).components() {
+            match c {
+                PathComponent::Normal(s) => parts.push(s.to_str().unwrap_or_default()),
+                PathComponent::CurDir => {}
+                PathComponent::ParentDir | PathComponent::RootDir | PathComponent::Prefix(_) => {
+                    return Err(self.err(
+                        what,
+                        format!("path `{rel}` must be relative to the root and stay inside it"),
+                    ));
+                }
+            }
         }
-        Ok(normalized)
+        if parts.is_empty() {
+            return Err(self.err(what, format!("path `{rel}` is empty")));
+        }
+        Ok(parts.join("/"))
     }
 }
 
@@ -374,20 +417,56 @@ const CREDENTIAL_KEYS: &[&str] = &[
     "env",
 ];
 
+fn is_credential_key(k: &str) -> bool {
+    let key = k.trim_start_matches('-').to_lowercase().replace('-', "_");
+    CREDENTIAL_KEYS
+        .iter()
+        .any(|c| key == *c || key.ends_with(&format!("_{c}")))
+}
+
 fn reject_credentials(ctx: &Ctx<'_>, what: &str, map: &Map<String, Value>) -> Result<()> {
     for (k, v) in map {
-        let key = k.to_lowercase().replace('-', "_");
-        if CREDENTIAL_KEYS
-            .iter()
-            .any(|c| key == *c || key.ends_with(&format!("_{c}")))
-        {
+        if is_credential_key(k) {
             return Err(ctx.err(
                 what,
                 format!("key `{k}` looks like a credential or a header/env map; export only public configuration"),
             ));
         }
-        if let Value::Object(inner) = v {
-            reject_credentials(ctx, what, inner)?;
+        reject_credentials_in(ctx, what, v)?;
+    }
+    Ok(())
+}
+
+fn reject_credentials_in(ctx: &Ctx<'_>, what: &str, v: &Value) -> Result<()> {
+    match v {
+        Value::Object(inner) => reject_credentials(ctx, what, inner),
+        Value::Array(items) => items
+            .iter()
+            .try_for_each(|i| reject_credentials_in(ctx, what, i)),
+        _ => Ok(()),
+    }
+}
+
+/// Rejects credentials in a server reference: URL userinfo, credential-like query
+/// parameters and command-line flags (`--token x`, `--api-key=x`).
+fn reject_server_credentials(ctx: &Ctx<'_>, what: &str, server: &str) -> Result<()> {
+    if let Some((_, rest)) = server.split_once("://") {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(ctx.err(what, "server URL must not embed credentials"));
+        }
+    }
+    let query = server.split_once('?').map(|(_, q)| q).unwrap_or_default();
+    let keys = query
+        .split(['&', '#'])
+        .chain(server.split_whitespace().filter(|t| t.starts_with('-')))
+        .map(|t| t.split('=').next().unwrap_or_default());
+    for key in keys {
+        if !key.is_empty() && is_credential_key(key) {
+            return Err(ctx.err(
+                what,
+                format!("server reference contains `{key}`, which looks like a credential; pass secrets at runtime, not in the manifest"),
+            ));
         }
     }
     Ok(())
@@ -496,7 +575,7 @@ fn build_agent(ctx: &Ctx<'_>, a: &AgentInput) -> Result<AgentLock> {
             provider: m.provider.clone(),
             id: m.id.clone(),
             mutable: m.mutable,
-            options: m.options.clone(),
+            options: schema::normalize_map(m.options.clone()),
         });
     }
     if let Some(items) = &a.prompts {
@@ -649,12 +728,7 @@ fn mcp(ctx: &Ctx<'_>, m: &McpInput) -> Result<McpLock> {
     if m.transport.trim().is_empty() || m.server.trim().is_empty() {
         return Err(ctx.err(&what, "`transport` and `server` must not be empty"));
     }
-    if let Some((_, rest)) = m.server.split_once("://") {
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        if authority.contains('@') {
-            return Err(ctx.err(&what, "server URL must not embed credentials"));
-        }
-    }
+    reject_server_credentials(ctx, &what, &m.server)?;
     let catalog = match (&m.catalog, &m.catalog_path) {
         (Some(_), Some(_)) => {
             return Err(ctx.err(&what, "give `catalog` or `catalog_path`, not both"));
@@ -698,7 +772,7 @@ fn catalog(ctx: &Ctx<'_>, what: &str, c: &McpCatalogInput) -> Result<McpCatalogL
                 .as_ref()
                 .map(|s| check_schema(ctx, &twhat, s))
                 .transpose()?,
-            annotations: t.annotations.clone(),
+            annotations: t.annotations.clone().map(schema::normalize_map),
         });
     }
     Ok(McpCatalogLock {
@@ -725,7 +799,7 @@ fn declared(ctx: &Ctx<'_>, kind: &str, d: &DeclaredInput) -> Result<DeclaredLock
         id: d.id.clone(),
         version: d.version.clone(),
         source: d.source.clone(),
-        config: d.config.clone(),
+        config: d.config.clone().map(schema::normalize_map),
         path,
         sha256,
         unresolved,

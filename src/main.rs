@@ -1,5 +1,6 @@
 //! `agent-lock` command line.
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -161,6 +162,20 @@ enum Document {
     Lock,
 }
 
+/// Writes to stdout. A closed pipe (`agent-lock audit | head`) is not an error:
+/// the exit code already decided is kept. Other write errors are reported on stderr.
+fn out(s: &str) {
+    if let Err(e) = std::io::stdout().lock().write_all(s.as_bytes())
+        && e.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        eprintln!("error: cannot write output: {e}");
+    }
+}
+
+macro_rules! outln {
+    ($($arg:tt)*) => { out(&format!("{}\n", format_args!($($arg)*))) };
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli.command) {
@@ -177,7 +192,7 @@ fn current(input: &Input) -> Result<Lock> {
 }
 
 fn print_json(v: &impl serde::Serialize) {
-    println!(
+    outln!(
         "{}",
         serde_json::to_string_pretty(v).expect("output serializes")
     );
@@ -198,7 +213,7 @@ fn run(command: Command) -> Result<ExitCode> {
             let new = current(&input)?;
             let written = new.write(&lock.path)?;
             let state = if written { "wrote" } else { "unchanged" };
-            println!(
+            outln!(
                 "{state} {} ({} agent(s))",
                 lock.path.display(),
                 new.agents.len()
@@ -220,12 +235,12 @@ fn run(command: Command) -> Result<ExitCode> {
             output(&report, format.format);
             if report.changes.is_empty() {
                 if format.format == OutputFormat::Text {
-                    println!("{} matches the current configuration", lock.path.display());
+                    outln!("{} matches the current configuration", lock.path.display());
                 }
                 Ok(ExitCode::SUCCESS)
             } else {
                 if format.format == OutputFormat::Text {
-                    println!(
+                    outln!(
                         "\n{} does not match. Review the changes, then run `agent-lock generate` and commit the lockfile.",
                         lock.path.display()
                     );
@@ -254,7 +269,7 @@ fn run(command: Command) -> Result<ExitCode> {
             };
             output(&report, format.format);
             if format.format == OutputFormat::Text && report.changes.is_empty() {
-                println!("no differences");
+                outln!("no differences");
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -266,7 +281,7 @@ fn run(command: Command) -> Result<ExitCode> {
             let l = Lock::read(&lock.path)?;
             let entries = audit::audit(&l);
             match format.format {
-                OutputFormat::Text => print!("{}", render::audit(&entries)),
+                OutputFormat::Text => out(&render::audit(&entries)),
                 OutputFormat::Json => print_json(&entries),
             }
             Ok(if check_required(&l, &require) {
@@ -287,7 +302,7 @@ fn run(command: Command) -> Result<ExitCode> {
 
 fn output(report: &Report, format: OutputFormat) {
     match format {
-        OutputFormat::Text => print!("{}", render::report(report)),
+        OutputFormat::Text => out(&render::report(report)),
         OutputFormat::Json => print_json(report),
     }
 }
