@@ -134,7 +134,7 @@ Read [`llms.txt`](llms.txt): commands, exit codes, the lock format and how to ad
 ## Install
 
 ```sh
-cargo install --locked --git https://github.com/OWNER/agent-lock agent-lock
+cargo install --locked --git https://github.com/cr0hn/agent-lock agent-lock
 # or from a checkout
 cargo install --locked --path .
 ```
