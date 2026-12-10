@@ -5,7 +5,7 @@
 
 `ai.lock`: the missing lockfile for the AI side of a Python or TypeScript project.
 
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-0f9d8a.svg)](#license)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-4db5ff.svg)](#license)
 
 [Install](#install) · [First lock](#first-lock) · [Every build](#run-it-in-every-build) · [What it records](#what-it-records-and-what-it-does-not) · [How good is it](#how-good-is-it) · [Frameworks](#supported-frameworks-and-sdks) · [Privacy](#privacy-and-secrets)
 </div>
