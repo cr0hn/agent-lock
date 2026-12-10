@@ -118,8 +118,34 @@ Test code is skipped unless `generate --include-tests` recorded `include-tests =
 lock (`verify` and `diff` follow the lock). The exclusion applies to source code only: AI files
 (`file_globs`), MCP configs, package manifests and lockfiles, and env example files are always
 read, wherever they are. Test paths are directories named `test`, `tests`, `__tests__`,
-`testing`, `fixtures`, `__fixtures__`, `e2e` and `spec`, and files `test_*.py`, `*_test.py`,
+`testing`, `fixtures`, `__fixtures__`, `e2e` and `spec`, directories starting with `test-` or
+`test_` or ending with `-e2e`, `_e2e` or `-tests`, and files `test_*.py`, `*_test.py`,
 `conftest.py`, `*.test.*`, `*.spec.*` and `*.test-d.ts`. The check applies to paths below the
-scanned root; the root itself is never skipped. Source files: `.py`, `.pyi`, `.ipynb` (code
+scanned root; the root itself is never skipped. Vendored code is skipped the same way (source
+only, AI files and manifests are still read), but always, also with `--include-tests`:
+directories named `_vendor`, `vendor`, `vendored`, `third_party` and `third-party`. Source files: `.py`, `.pyi`, `.ipynb` (code
 cells), `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts` (not `.min.js` or
 `.d.ts`), up to 2 MiB each (notebooks up to 32 MiB: only code cells are read). Lockfiles up to 64 MiB.
+
+## Tools, MCP servers and models: how they are read
+
+- Python tool decorators match at any indentation; their arguments are balanced, so nested
+  calls and several lines are fine (`@mcp.tool(annotations=ToolAnnotations(title="x"))`).
+- Python call-style tools (`StructuredTool.from_function(func=f, name="x")`, `Tool(f, name="x")`,
+  `FunctionTool(f)`, `FunctionTool.from_defaults(fn=f)`, `server.tool(...)(f)`): the name is the
+  top-level `name=` literal, else the function (`func=`, `fn=` or the first positional
+  identifier); params come from that function's `def` in the same file, else none; `sha256` covers
+  the call text. A bare `Tool(` counts only when the file imports `Tool` from LangChain, Pydantic AI
+  or LlamaIndex. Rule ids ending in `-registration` need the trailing `(fn)`.
+- Class tools are recorded only when the class has a literal `name` attribute or defines
+  `_run`/`run`/`_arun`, its name does not start with `_` and it has no `ABC` base. With no
+  `_run` params, the fields of the pydantic class named by `args_schema` / `input_model`
+  (same file) are the params; defaulted or optional fields end in `?`.
+- Tools are deduplicated by (file, name): the entry with more params wins, then the first match.
+- A model literal that is only a table key (`"gpt-4.1": (0.1, 0.4)`, `("claude-sonnet-4", 200_000)`)
+  is not recorded.
+- The same model with and without `via` in the same files is one entry (the one with `via`);
+  with different files both stay.
+- An MCP server named like a variable (`transport`, `server`, `server_params`, `params`,
+  `client`, `session`) is named after its URL (`host/last-segment`), else its launched package,
+  else the rule id.

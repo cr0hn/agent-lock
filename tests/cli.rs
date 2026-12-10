@@ -922,3 +922,114 @@ fn test_exclusion_spares_ai_files_configs_and_manifests() {
     }
     assert!(!lock.contains("gpt-4o-2024-08-06"));
 }
+
+fn lock_json(p: &Project) -> Value {
+    p.generate();
+    toml_to_json(&p.lock())
+}
+
+fn tool_params(lock: &Value, name: &str) -> Vec<String> {
+    lock["tool"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("tool {name} missing in {lock}"))["params"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn indented_decorators_with_nested_calls_are_tools() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/tools.py",
+        "from ha_mcp._vendor.fastmcp.tools import tool\n\ndef register(mcp):\n    @mcp.tool(annotations=ToolAnnotations(title=\"Store\"))\n    async def store_memory(key, value=1):\n        pass\n\n    @tool(\n        name=\"second\",\n    )\n    def other(a):\n        pass\n",
+    );
+    let lock = lock_json(&p);
+    assert_eq!(names(&lock, "tool"), ["second", "store_memory"]);
+    assert_eq!(tool_params(&lock, "store_memory"), ["key", "value?"]);
+}
+
+#[test]
+fn vendored_source_and_test_like_dirs_are_skipped_but_not_manifests() {
+    let p = empty_project();
+    let tool = "@tool\ndef t(a):\n    pass\n";
+    for d in [
+        "_vendor",
+        "pkg/vendor",
+        "vendored",
+        "third_party",
+        "third-party",
+        "test-helpers",
+        "test_utils",
+        "unit-tests",
+        "test-e2e",
+        "app_e2e",
+    ] {
+        write_in(&p, &format!("{d}/x.py"), tool);
+    }
+    write_in(&p, "vendor/requirements.txt", "openai==1.0\n");
+    write_in(&p, "src/real.py", "@tool\ndef real(a):\n    pass\n");
+    let lock = lock_json(&p);
+    assert_eq!(names(&lock, "tool"), ["real"]);
+    assert!(
+        p.lock().contains("openai"),
+        "manifest under vendor/ dropped"
+    );
+}
+
+#[test]
+fn call_style_and_registered_tools() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/calls.py",
+        "from langchain.tools import Tool, StructuredTool\n\ndef search(query, limit=3):\n    pass\n\ndef run_report(a):\n    pass\n\nA = StructuredTool.from_function(func=search, name=\"web\", description=\"d\")\nB = Tool(run_report, name=\"report\")\nC = Tool(name=\"c\", func=search)\nFunctionTool(run_report)\nself.server.tool(annotations=A(title=\"t\"))(search)\n",
+    );
+    write_in(
+        &p,
+        "src/other.py",
+        "from mcp.types import Tool\nT = Tool(name=\"not-a-tool\")\n",
+    );
+    let lock = lock_json(&p);
+    let n = names(&lock, "tool");
+    for want in ["web", "report", "c", "run_report", "search"] {
+        assert!(n.contains(&want.to_owned()), "{want} missing in {n:?}");
+    }
+    assert!(!n.contains(&"not-a-tool".to_owned()), "{n:?}");
+    assert_eq!(tool_params(&lock, "web"), ["query", "limit?"]);
+    assert_eq!(tool_params(&lock, "report"), ["a"]);
+}
+
+#[test]
+fn base_classes_are_not_tools_and_schema_gives_params() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/classes.py",
+        "class GlobalBaseTool(BaseTool, ABC):\n    name = \"g\"\n\nclass _Private(BaseTool):\n    name = \"p\"\n\nclass Adapter(BaseTool):\n    def helper(self):\n        pass\n\nclass SearchInput(BaseModel):\n    query: str\n    n: int = 3\n\nclass Search(BaseTool):\n    name = \"search\"\n    args_schema: Type[BaseModel] = SearchInput\n\nclass BashIn(BaseModel):\n    command: str\n    cwd: Optional[str]\n\nclass Bash(BaseTool):\n    name = \"bash\"\n    input_model = BashIn\n",
+    );
+    let lock = lock_json(&p);
+    assert_eq!(names(&lock, "tool"), ["bash", "search"]);
+    assert_eq!(tool_params(&lock, "search"), ["query", "n?"]);
+    assert_eq!(tool_params(&lock, "bash"), ["command", "cwd?"]);
+}
+
+#[test]
+fn model_with_and_without_via_is_one_entry_and_tables_are_not_models() {
+    let p = empty_project();
+    write_in(
+        &p,
+        "src/m.py",
+        "a = 'gemini-2.5-pro'\nb = 'google/gemini-2.5-pro'\nPRICES = {'gpt-4.1-nano': (0.1, 0.4)}\nCTX = [('claude-sonnet-4-20250514', 200_000)]\n",
+    );
+    let lock = lock_json(&p);
+    let models = lock["model"].as_array().unwrap();
+    assert_eq!(models.len(), 1, "{models:?}");
+    assert_eq!(models[0]["via"], "google");
+}

@@ -471,17 +471,58 @@ imports = ['''client\(\s*(?:service_name\s*=\s*)?["']bedrock(?:-runtime|-agent-r
 examples = ["boto3.client('bedrock-runtime')", "session.client(service_name=\"bedrock-runtime\", region_name=r)"]
 counter_examples = ["boto3.client('s3')"]
 
-# ---- tools: the pattern matches the decorator line only; the engine reads the next `def` ----
+# ---- tools: a decorator pattern ends at the `(` of its arguments (or at the end of a bare decorator);
+# the engine balances the arguments (nested calls, several lines), reads the `name` and the next `def`.
+# Call-style rules end at the `(` of the call; the engine reads its arguments (see docs/format.md). ----
 
 [[tool]]
 id = "python-tool-decorator"
 language = "python"
-pattern = '''(?m)^[ \t]*@(?:[A-Za-z_]\w*\.)*(?:tool|tool_plain|function_tool)\b(?:\(\s*(?:name\s*=\s*)?["'](?P<name>[^"']+)["'][^)]*\)|\([^)]*\))?[ \t]*$'''
+pattern = '''(?m)^[ \t]*@(?:[A-Za-z_]\w*\.)*(?:tool|tool_plain|function_tool)\b(?:\(|[ \t]*$)'''
 examples = [
   "@agent.tool", "@agent.tool_plain", "@function_tool", "@tool(\"search\")", "@mcp.tool()",
   "    @mcp.tool(name=\"add\")", "@tool(\"Search the web\")", "@function_tool(timeout=5)",
   "@tool(description=\"x\")", "@langchain.tools.tool",
+  "@mcp.tool(annotations=ToolAnnotations(title=\"Store\"))",
 ]
+counter_examples = ["@tool_registry", "@tools.register", "x = mcp.tool"]
+
+# Call-style tools. `-imported` rules need the file to import `Tool` from LangChain, Pydantic AI
+# or LlamaIndex (`Tool(` alone is generic); `-registration` rules need the trailing `(fn)`.
+[[tool]]
+id = "python-tool-call-from"
+language = "python"
+pattern = '''\b(?:StructuredTool\.from_function|FunctionTool\.from_defaults)\('''
+examples = ["StructuredTool.from_function(", "tool = FunctionTool.from_defaults(", "    langchain_core.tools.StructuredTool.from_function("]
+counter_examples = ["MyStructuredTool.from_function(", "StructuredTool.from_function", "Tool.from_function("]
+
+[[tool]]
+id = "python-tool-call-function-tool"
+language = "python"
+pattern = '''\bFunctionTool\('''
+examples = ["FunctionTool(run_report)", "FunctionTool(func=fn)"]
+counter_examples = ["MyFunctionTool(x)", "FunctionTool.from_defaults(fn=f)"]
+
+[[tool]]
+id = "python-tool-call-qualified"
+language = "python"
+pattern = '''\b(?:pydantic_ai|langchain(?:_\w+)?)(?:\.\w+)*\.Tool\('''
+examples = ["pydantic_ai.Tool(f, name=\"x\")", "langchain.tools.Tool(name=\"x\", func=f)"]
+counter_examples = ["mcp.types.Tool(name=\"x\")", "from langchain.tools import Tool"]
+
+[[tool]]
+id = "python-tool-call-imported"
+language = "python"
+pattern = '''\bTool\('''
+examples = ["Tool(f, name=\"x\")", "Tool(name=\"x\", func=f)"]
+counter_examples = ["StructuredTool(", "MyTool(x)", "ToolNode("]
+
+[[tool]]
+id = "python-tool-registration"
+language = "python"
+pattern = '''(?m)^[ \t]*(?:[A-Za-z_]\w*\.)+tool\('''
+examples = ["self.server.tool(annotations=A(title=\"x\"))(fn)", "    server.tool(name=\"x\")(invoke)"]
+counter_examples = ["@server.tool(", "x = server.tool(", "tool("]
 
 # Class-based tools (CrewAI, LangChain): the match is the `class` line; the engine reads the class body.
 [[tool]]
@@ -493,7 +534,7 @@ examples = ["class LinkedInTool(BaseTool):", "class Search(langchain.tools.BaseT
 [[tool]]
 id = "semantic-kernel-function"
 language = "python"
-pattern = '''(?m)^[ \t]*@kernel_function\b(?:\([^)]*?\bname\s*=\s*["'](?P<name>[^"']+)["'][^)]*\)|\([^)]*\))?[ \t]*$'''
+pattern = '''(?m)^[ \t]*@kernel_function\b(?:\(|[ \t]*$)'''
 examples = ["@kernel_function", "@kernel_function(name=\"get_state\", description=\"Gets it\")", "    @kernel_function(description=\"x\")"]
 
 # ---- MCP servers attached in code ----

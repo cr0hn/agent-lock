@@ -63,7 +63,10 @@ const TEST_DIRS: &[&str] = &[
 /// Only path components below the scanned root are checked: the root itself is never excluded.
 fn is_test_entry(name: &str, dir: bool) -> bool {
     if dir {
-        return TEST_DIRS.contains(&name);
+        return TEST_DIRS.contains(&name)
+            || name.starts_with("test-")
+            || name.starts_with("test_")
+            || ["-e2e", "_e2e", "-tests"].iter().any(|s| name.ends_with(s));
     }
     (name.starts_with("test_") && name.ends_with(".py"))
         || name.ends_with("_test.py")
@@ -78,6 +81,22 @@ fn in_test_code(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     let (name, dirs) = parts.split_last().expect("split yields one part");
     is_test_entry(name, false) || dirs.iter().any(|d| is_test_entry(d, true))
+}
+
+/// Directory names that hold vendored third-party code: never scanned as source.
+const VENDOR_DIRS: &[&str] = &[
+    "_vendor",
+    "vendor",
+    "vendored",
+    "third_party",
+    "third-party",
+];
+
+/// Whether a root-relative path sits under a vendored-code directory.
+fn in_vendored_code(rel: &str) -> bool {
+    let mut parts = rel.split('/');
+    parts.next_back();
+    parts.any(|d| VENDOR_DIRS.contains(&d))
 }
 
 fn compile_set(patterns: &[&str]) -> RegexSet {
@@ -298,7 +317,8 @@ fn file(
         _ => None,
     };
     // Test exclusion applies to source code only, never to AI files, MCP configs or manifests.
-    let test_code = !include_tests && in_test_code(rel);
+    // Vendored code is skipped the same way, but even with `--include-tests`.
+    let test_code = (!include_tests && in_test_code(rel)) || in_vendored_code(rel);
     if let Some(lang) = lang.filter(|_| !test_code) {
         let limit = if ext == "ipynb" {
             MAX_NOTEBOOK_BYTES
@@ -393,12 +413,47 @@ fn eco_of(lang: Language) -> Ecosystem {
 
 /// Records the model ids among the literals; a catalogue (too many ids) is recorded as a file.
 /// Returns whether models were recorded.
+const NUM: &str = r"-?\d[\d_]*(?:\.\d+)?(?:[eE][-+]?\d+)?";
+/// What follows a literal used as a key: `: 0.1`, `: (0.1, 0.4)`.
+static TABLE_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^\s*:\s*(?:{NUM}|[(\[]\s*{NUM}(?:\s*,\s*{NUM})*\s*,?\s*[)\]])\s*(?:[,}})\]\n]|$)"
+    ))
+    .expect("valid regex")
+});
+/// What follows the literal in a `("model", 200_000)` tuple.
+static TABLE_TUPLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"^\s*,\s*{NUM}(?:\s*,\s*{NUM})*\s*[)\]]")).expect("valid regex")
+});
+
+/// A model literal that only keys a pricing or context-size table (`"gpt-4.1": (0.1, 0.4)`,
+/// `("claude-sonnet-4", 200_000)`) names no model the project calls.
+/// shortcut: values must be plain numbers; a table of objects still counts, upgrade if seen.
+fn is_table_key(lexed: &Lexed, lit: &Literal) -> bool {
+    let rest = &lexed.code[lit.end..];
+    if TABLE_VALUE.is_match(rest) {
+        return true;
+    }
+    let before = lexed.code[..lit.start].trim_end();
+    if !TABLE_TUPLE.is_match(rest) {
+        return false;
+    }
+    match before.strip_suffix('(') {
+        // `f("gpt-4o", 0.2)` is a call, `x = ("gpt-4o", 8192)` a tuple.
+        Some(b) => !b
+            .trim_end()
+            .ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | ')' | ']')),
+        None => before.ends_with('['),
+    }
+}
+
 fn models_in(acc: &mut Acc, rules: &RuleSet, rel: &str, text: &str, lexed: &Lexed) -> bool {
     let mut found: BTreeSet<ModelKey> = BTreeSet::new();
     for lit in lexed
         .literals
         .iter()
         .filter(|l| !l.template && l.text.len() < 200)
+        .filter(|l| !is_table_key(lexed, l))
     {
         if let Some(m) = rules.model(&lit.text) {
             let status = if m.pinned {
@@ -516,12 +571,8 @@ fn source(
                 .name("name")
                 .map(|m| m.as_str().to_owned())
                 .filter(|n| !KEYWORDS.contains(&n.as_str()));
-            let is_class =
-                lang == Language::Python && code[whole.start()..].trim_start().starts_with("class");
-            let tool = if is_class {
-                python_class_tool(&lexed, whole.start(), whole.end())
-            } else if lang == Language::Python {
-                python_tool(&lexed, whole.start(), whole.end(), named)
+            let tool = if lang == Language::Python {
+                python_match(&lexed, &t.id, whole.start(), whole.end())
             } else {
                 ts_tool(&lexed, whole.start(), whole.end(), named)
             };
@@ -551,9 +602,17 @@ fn source(
                 .name("command")
                 .map(|m| with_args(&lexed, m.as_str(), whole.end()));
             let (package, version) = command.as_deref().map(launch_package).unwrap_or_default();
+            let mut name = mcp_name(&lexed, whole.start(), whole.end(), &r.id);
+            if GENERIC_MCP_NAMES.contains(&name.as_str()) {
+                name = url
+                    .as_deref()
+                    .and_then(url_label)
+                    .or_else(|| package.clone())
+                    .unwrap_or_else(|| r.id.clone());
+            }
             acc.mcp.push(Mcp {
                 file: rel.to_owned(),
-                name: mcp_name(&lexed, whole.start(), whole.end(), &r.id),
+                name,
                 transport: c.name("transport").map(|m| m.as_str().to_lowercase()),
                 command: command.map(|cmd| redact_args(&cmd)),
                 url,
@@ -655,6 +714,30 @@ fn mcp_name(lexed: &Lexed, start: usize, end: usize, rule_id: &str) -> String {
         }
     }
     rule_id.to_owned()
+}
+
+/// Variable names that say nothing about the server: replaced by what the server is.
+const GENERIC_MCP_NAMES: &[&str] = &[
+    "transport",
+    "server",
+    "server_params",
+    "params",
+    "client",
+    "session",
+];
+
+/// `host/last-path-segment` of a URL (just the host when there is no path).
+fn url_label(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let rest = rest.split(['?', '#']).next()?.trim_end_matches('/');
+    let (auth, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = auth.rsplit('@').next()?;
+    let last = path.rsplit('/').next().unwrap_or("");
+    match (host.is_empty(), last.is_empty()) {
+        (true, _) => None,
+        (false, true) => Some(host.to_owned()),
+        (false, false) => Some(format!("{host}/{last}")),
+    }
 }
 
 static ENV_CODE: LazyLock<Regex> = LazyLock::new(|| {
@@ -1350,10 +1433,156 @@ fn python_tool(
     ))
 }
 
+/// Dispatches a Python tool match: a class, a decorator, or a call (see [`python_call_tool`]).
+fn python_match(
+    lexed: &Lexed,
+    id: &str,
+    start: usize,
+    end: usize,
+) -> Option<(String, Vec<String>, String)> {
+    let code = &lexed.code;
+    let head = code[start..].trim_start();
+    if head.starts_with("class") {
+        return python_class_tool(lexed, start, end);
+    }
+    if !head.starts_with('@') {
+        return python_call_tool(lexed, id, start, end);
+    }
+    // The pattern stops at the `(` of the decorator (or at the end of a bare one): the engine
+    // balances the arguments, which may hold nested calls (`annotations=ToolAnnotations(...)`).
+    let (end, name) = if code[..end].ends_with('(') {
+        let close = closing(lexed, end - 1)?;
+        if !code[close + 1..].split('\n').next()?.trim().is_empty() {
+            return None;
+        }
+        (close + 1, arg_name(lexed, end - 1, close, true))
+    } else {
+        (end, None)
+    };
+    python_tool(lexed, start, end, name)
+}
+
+/// Value of the `name=` literal among the top-level arguments of `open..close`; with `positional`
+/// a first argument that is a string literal counts too (`@tool("search")`).
+fn arg_name(lexed: &Lexed, open: usize, close: usize, positional: bool) -> Option<String> {
+    let literal = |a: usize| {
+        lexed
+            .literal_at(a)
+            .filter(|l| !l.template && !l.text.is_empty())
+            .map(|l| l.text.clone())
+    };
+    let parts = split_top(lexed, open + 1, close);
+    for &(a, b) in &parts {
+        if let Some(("name", at)) = kwarg(&lexed.code[a..b]) {
+            return literal(a + at);
+        }
+    }
+    let (a, b) = *parts.first()?;
+    let text = lexed.code[a..b].trim_start();
+    (positional && (text.starts_with('"') || text.starts_with('\'')))
+        .then(|| literal(a))
+        .flatten()
+}
+
+static PY_KWARG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*([A-Za-z_]\w*)\s*=").expect("valid regex"));
+
+/// `(keyword, offset of the value)` of an argument written `keyword=value` (not `==`).
+fn kwarg(arg: &str) -> Option<(&str, usize)> {
+    let m = PY_KWARG.captures(arg)?;
+    let end = m.get(0)?.end();
+    (!arg[end..].starts_with('=')).then(|| (m.get(1).expect("group 1").as_str(), end))
+}
+/// `Tool` is only the LangChain / Pydantic AI / LlamaIndex one when the file imports it from there.
+static PY_TOOL_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?m)^[ \t]*from\s+(?:pydantic_ai|langchain\w*|llama_index)[\w.]*\s+import\s+(?:\([^)]*|[^\n(]*)\bTool\b",
+    )
+    .expect("valid regex")
+});
+
+/// A tool made by a call: `StructuredTool.from_function(func=f, name="x")`, `Tool(f, name="x")`,
+/// `FunctionTool(f)`, or registered as `server.tool(...)(f)` (rule ids ending `-registration`).
+/// The pattern ends at the `(`. Name: the top-level `name=` literal, else the function
+/// (`func=`/`fn=`/first positional identifier). Params come from that function's `def` in the file.
+fn python_call_tool(
+    lexed: &Lexed,
+    id: &str,
+    start: usize,
+    end: usize,
+) -> Option<(String, Vec<String>, String)> {
+    let code = &lexed.code;
+    let start = start + (code[start..].len() - code[start..].trim_start().len());
+    let line = code[..start].rfind('\n').map_or(0, |i| i + 1);
+    // `class FunctionTool(` and `def Tool(` define the thing, they do not use it.
+    if code[line..start].trim_end().ends_with("class")
+        || code[line..start].trim_end().ends_with("def")
+    {
+        return None;
+    }
+    if id.ends_with("-imported") && (code[..start].ends_with('.') || !PY_TOOL_IMPORT.is_match(code))
+    {
+        return None;
+    }
+    let open = end - 1;
+    let close = closing(lexed, open)?;
+    let second = code[close + 1..].trim_start().starts_with('(').then(|| {
+        let o = close + 1 + (code[close + 1..].len() - code[close + 1..].trim_start().len());
+        closing(lexed, o).map(|c| (o, c))
+    });
+    let registration = id.ends_with("-registration");
+    let (call_end, args) = match (registration, second.flatten()) {
+        (true, None) => return None,
+        (true, Some((o, c))) => (c + 1, split_top(lexed, o + 1, c)),
+        (false, _) => (close + 1, split_top(lexed, open + 1, close)),
+    };
+    let mut func = None;
+    let mut positional = None;
+    for &(a, b) in &args {
+        let text = lexed.code[a..b].trim();
+        let ident = |t: &str| {
+            let t = t.trim();
+            let ok = t
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+                && t.chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphabetic() || c == '_');
+            ok.then(|| t.rsplit('.').next().unwrap_or(t).to_owned())
+        };
+        if let Some((key, at)) = kwarg(&lexed.code[a..b]) {
+            if matches!(key, "func" | "fn") && func.is_none() {
+                func = ident(&lexed.code[a + at..b]);
+            }
+        } else if positional.is_none() {
+            positional = Some(ident(text));
+        }
+    }
+    let func = func.or(positional.flatten());
+    let name = arg_name(lexed, open, close, false).or_else(|| func.clone())?;
+    let params = func
+        .and_then(|f| {
+            let re = Regex::new(&format!(
+                r"(?m)^[ \t]*(?:async\s+)?def\s+{}\s*\(",
+                regex::escape(&f)
+            ))
+            .ok()?;
+            let o = re.find(code)?.end() - 1;
+            Some(py_params(lexed, o, closing(lexed, o)?))
+        })
+        .unwrap_or_default();
+    Some((
+        name,
+        params,
+        sha256_text(normalize_ws(&code[start..call_end]).as_bytes()),
+    ))
+}
+
 static PY_CLASS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^class\s+([A-Za-z_]\w*)").expect("valid regex"));
 static PY_ATTR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(name|description|args_schema)\s*(?::[^=\n]+)?=\s*").expect("valid regex")
+    Regex::new(r"^(name|description|args_schema|input_model)\s*(?::[^=\n]+)?=\s*")
+        .expect("valid regex")
 });
 static PY_RUN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:async\s+)?def\s+(?:_run|run|_arun)\s*\(").expect("valid regex")
@@ -1370,6 +1599,15 @@ fn python_class_tool(
     let header = &code[start..end];
     let class_indent = header.len() - header.trim_start().len();
     let class_name = PY_CLASS.captures(header.trim_start())?[1].to_owned();
+    // Base and adapter classes are not tools: private ones, and abstract ones (`ABC` base).
+    if class_name.starts_with('_')
+        || header
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|w| w == "ABC")
+    {
+        return None;
+    }
+    let mut schema_class = None;
     let mut body_indent = None;
     let mut attrs: BTreeMap<&str, String> = BTreeMap::new();
     let mut run_sig = None;
@@ -1390,13 +1628,21 @@ fn python_class_tool(
         }
         if let Some(m) = PY_ATTR.captures(trimmed) {
             let key = m.get(1).expect("group 1").as_str();
-            let value = if key == "args_schema" {
+            let value = if key == "args_schema" || key == "input_model" {
+                schema_class = PY_SCHEMA_REF
+                    .captures(trimmed.trim_end())
+                    .map(|c| c[1].rsplit('.').next().unwrap_or(&c[1]).to_owned());
                 normalize_ws(trimmed)
             } else {
                 lexed
                     .literal_at(here + m.get(0).expect("group 0").end())
                     .map(|l| l.text.clone())
                     .unwrap_or_default()
+            };
+            let key = if key == "input_model" {
+                "args_schema"
+            } else {
+                key
             };
             attrs.entry(key).or_insert(value);
         } else if run_sig.is_none()
@@ -1409,10 +1655,19 @@ fn python_class_tool(
             }
         }
     }
-    let (params, sig) = run_sig.map_or_else(
+    // A class that names no tool and runs nothing is a base or adapter, not a tool.
+    if run_sig.is_none() && attrs.get("name").is_none_or(String::is_empty) {
+        return None;
+    }
+    let (mut params, sig) = run_sig.map_or_else(
         || (Vec::new(), String::new()),
         |(open, close, sig)| (py_params(lexed, open, close), sig),
     );
+    if params.is_empty()
+        && let Some(c) = schema_class
+    {
+        params = pydantic_fields(lexed, &c);
+    }
     let get = |k: &str| attrs.get(k).map_or("", String::as_str);
     let decl = format!(
         "{}\n{}\n{}\n{}\n{sig}",
@@ -1426,7 +1681,85 @@ fn python_class_tool(
         .filter(|n| !n.is_empty())
         .cloned()
         .unwrap_or(class_name);
+    if name.starts_with('_') {
+        return None;
+    }
     Some((name, params, sha256_text(decl.as_bytes())))
+}
+
+static PY_SCHEMA_REF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:args_schema|input_model)\s*(?::[^=\n]+)?=\s*([A-Za-z_][\w.]*)$")
+        .expect("valid regex")
+});
+static PY_FIELD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([A-Za-z_]\w*)\s*:\s*(.+)$").expect("valid regex"));
+
+/// Fields of the pydantic class `class` defined in this file (`name: type`, `name: type = x`
+/// at class body depth); optional ones end in `?`.
+/// shortcut: `Field(...)` arguments are split at plain commas, enough to tell a default from none.
+fn pydantic_fields(lexed: &Lexed, class: &str) -> Vec<String> {
+    let code = &lexed.code;
+    let Ok(re) = Regex::new(&format!(r"(?m)^([ \t]*)class\s+{}\b", regex::escape(class))) else {
+        return vec![];
+    };
+    let Some(c) = re.captures(code) else {
+        return vec![];
+    };
+    let class_indent = c[1].len();
+    let mut pos = c.get(0).expect("group 0").end();
+    if code[pos..].starts_with('(')
+        && let Some(close) = closing(lexed, pos)
+    {
+        pos = close + 1;
+    }
+    let Some(nl) = code[pos..].find('\n') else {
+        return vec![];
+    };
+    let mut body_indent = None;
+    let mut fields = Vec::new();
+    for line in code[pos + nl..].lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if indent <= class_indent {
+            break;
+        }
+        if *body_indent.get_or_insert(indent) != indent {
+            continue;
+        }
+        let Some(m) = PY_FIELD.captures(trimmed.trim_end()) else {
+            continue;
+        };
+        let (name, rest) = (&m[1], &m[2]);
+        if name == "model_config" || rest.starts_with("ClassVar") {
+            continue;
+        }
+        let field_call = rest.split_once("Field(").map(|(_, a)| {
+            let first = a
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches(')');
+            a.contains("default=")
+                || a.contains("default_factory=")
+                || !(first.is_empty() || first == "..." || kwarg(first).is_some())
+        });
+        let optional = field_call.unwrap_or_else(|| {
+            rest.contains("Optional[")
+                || rest.contains("| None")
+                || rest.contains("None |")
+                || split_default(rest)
+        });
+        fields.push(if optional {
+            format!("{name}?")
+        } else {
+            name.to_owned()
+        });
+    }
+    fields
 }
 
 /// Whether a Python parameter has a default value (`=` outside brackets).
@@ -1707,6 +2040,22 @@ fn assemble(mut acc: Acc, rules: &RuleSet) -> Lock {
             used_in,
         });
     }
+    // `gemini-2.5-pro` and `google/gemini-2.5-pro` in the same files are one model: keep the
+    // `via` entry. When the files differ both are real and stay.
+    let covered: Vec<ModelKey> = acc
+        .models
+        .iter()
+        .filter(|((p, i, s, v, via), f)| {
+            via.is_none()
+                && acc.models.iter().any(|((p2, i2, s2, v2, via2), f2)| {
+                    via2.is_some() && (p2, i2, s2, v2) == (p, i, s, v) && f2 == *f
+                })
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    for k in covered {
+        acc.models.remove(&k);
+    }
     let files = |f: Files| f.into_iter().collect::<Vec<_>>();
     lock.models = acc
         .models
@@ -1752,7 +2101,24 @@ fn assemble(mut acc: Acc, rules: &RuleSet) -> Lock {
             files: files(f),
         })
         .collect();
-    lock.tools = acc.tools;
+    // One tool per (file, name): a class can match twice (`name: str = "x"` plus another rule).
+    // Keep the entry that read more params; on a tie the first match stands.
+    let mut at: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut tools: Vec<Tool> = Vec::new();
+    for t in acc.tools {
+        match at.entry((t.file.clone(), t.name.clone())) {
+            std::collections::btree_map::Entry::Occupied(e) => {
+                if t.params.len() > tools[*e.get()].params.len() {
+                    tools[*e.get()] = t;
+                }
+            }
+            std::collections::btree_map::Entry::Vacant(e) => {
+                e.insert(tools.len());
+                tools.push(t);
+            }
+        }
+    }
+    lock.tools = tools;
     lock.mcp = acc.mcp;
     lock.prompts = acc.prompts;
     lock.files = acc.files.into_values().collect();
@@ -2361,5 +2727,191 @@ mod tests {
                 .iter()
                 .any(|c| c.id == "anthropic-sdk-python")
         );
+    }
+
+    fn py_tools(src: &str) -> Vec<(String, Vec<String>)> {
+        tools_of(src, "a.py", Language::Python)
+            .into_iter()
+            .map(|t| (t.name, t.params))
+            .collect()
+    }
+
+    fn names_of(src: &str) -> Vec<String> {
+        py_tools(src).into_iter().map(|t| t.0).collect()
+    }
+
+    #[test]
+    fn indented_decorators_with_nested_calls_are_tools() {
+        let src = "def register(mcp):\n    @mcp.tool(\n        annotations=ToolAnnotations(title=\"Store Memory\"),\n    )\n    async def store(key, value=1):\n        pass\n\n    @mcp.tool(name=\"two\", title=f(g(1)))\n    def second(a):\n        pass\n";
+        assert_eq!(
+            py_tools(src),
+            [
+                (
+                    "store".to_owned(),
+                    vec!["key".to_owned(), "value?".to_owned()]
+                ),
+                ("two".to_owned(), vec!["a".to_owned()])
+            ]
+        );
+        // Something after the closing parenthesis is not a decorator line.
+        assert_eq!(names_of("@tool(x)(y)\ndef f(a):\n    pass\n").len(), 0);
+    }
+
+    #[test]
+    fn vendored_and_test_like_dirs() {
+        for r in [
+            "a/_vendor/x.py",
+            "vendor/x.py",
+            "a/vendored/b/x.py",
+            "third_party/x.py",
+            "third-party/x.py",
+        ] {
+            assert!(in_vendored_code(r), "{r}");
+        }
+        assert!(!in_vendored_code("vendor.py") && !in_vendored_code("src/vendors/x.py"));
+        for d in ["test-e2e", "test_utils", "app-e2e", "app_e2e", "unit-tests"] {
+            assert!(is_test_entry(d, true), "{d}");
+        }
+        for d in ["latest", "contest", "attest-lib"] {
+            assert!(!is_test_entry(d, true), "{d}");
+        }
+    }
+
+    #[test]
+    fn call_style_tools_read_name_and_params() {
+        let src = "from langchain.tools import Tool\n\ndef search(query, limit=3):\n    pass\n\na = StructuredTool.from_function(func=search, name=\"web\", description=\"d\")\nb = Tool(search, name=\"x\")\nc = Tool(name=\"y\", func=search)\nd = FunctionTool.from_defaults(fn=search)\ne = Tool(lambda q: q, name=\"lam\")\n";
+        let q = || vec!["query".to_owned(), "limit?".to_owned()];
+        assert_eq!(
+            py_tools(src),
+            [
+                ("web".to_owned(), q()),
+                ("search".to_owned(), q()),
+                ("x".to_owned(), q()),
+                ("y".to_owned(), q()),
+                ("lam".to_owned(), vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn bare_tool_needs_its_import_and_is_not_a_definition() {
+        assert_eq!(
+            names_of("from mcp.types import Tool\nt = Tool(name=\"x\")\n").len(),
+            0
+        );
+        assert_eq!(names_of("class FunctionTool(Base):\n    pass\n").len(), 0);
+        assert_eq!(names_of("t = pydantic_ai.Tool(f, name=\"x\")\n"), ["x"]);
+    }
+
+    #[test]
+    fn registration_form_names_the_function() {
+        let src = "def run_report(a, b=1):\n    pass\n\nself.server.tool(annotations=A(title=\"t\"))(run_report)\nserver.tool(name=\"other\")(run_report)\nserver.tool(x)\nFunctionTool(run_report)\nFunctionTool(func=run_report)\n";
+        let got = py_tools(src);
+        assert_eq!(
+            got.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(),
+            ["run_report", "run_report", "run_report", "other"]
+        );
+        assert_eq!(got[0].1, ["a", "b?"]);
+    }
+
+    #[test]
+    fn base_and_adapter_classes_are_not_tools() {
+        for src in [
+            "class GlobalBaseTool(BaseTool, ABC):\n    name = \"x\"\n    def _run(self, a):\n        pass\n",
+            "class _WorkspaceTool(BaseTool):\n    name = \"x\"\n",
+            "class SandboxToolsBase(BaseTool):\n    def helper(self):\n        pass\n",
+        ] {
+            assert!(names_of(src).is_empty(), "{src}");
+        }
+        assert_eq!(names_of("class A(BaseTool):\n    name = \"a\"\n"), ["a"]);
+        assert_eq!(
+            names_of("class Plain(BaseTool):\n    def _run(self, q):\n        pass\n"),
+            ["Plain"]
+        );
+    }
+
+    #[test]
+    fn class_tool_params_come_from_the_schema_class() {
+        let src = "class SearchInput(BaseModel):\n    query: str\n    n: int = 3\n    tag: Optional[str]\n    other: str | None\n    d: str = Field(description=\"x\")\n    e: int = Field(default=1)\n    model_config = x\n\nclass Search(BaseTool):\n    name = \"search\"\n    args_schema: Type[BaseModel] = SearchInput\n\nclass Bash(BaseTool):\n    name = \"bash\"\n    input_model = BashIn\n\nclass BashIn(BaseModel):\n    command: str\n";
+        let got = py_tools(src);
+        assert_eq!(
+            got[0],
+            (
+                "search".to_owned(),
+                ["query", "n?", "tag?", "other?", "d", "e?"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        assert_eq!(got[1], ("bash".to_owned(), vec!["command".to_owned()]));
+    }
+
+    #[test]
+    fn tools_are_deduplicated_by_file_and_name() {
+        let src = "class G(BaseTool):\n    name: str = \"google_search\"\n    def _run(self, q):\n        pass\n\nStructuredTool.from_function(name=\"google_search\")\n";
+        assert_eq!(py_tools(src).len(), 2);
+        let rules = RuleSet::embedded().unwrap();
+        let mut acc = acc_of(src, "a.py", Language::Python);
+        let lock = assemble(std::mem::take(&mut acc), &rules);
+        assert_eq!(lock.tools.len(), 1);
+        assert_eq!(lock.tools[0].params, ["q"]);
+    }
+
+    #[test]
+    fn model_with_and_without_via_is_one_entry_unless_files_differ() {
+        let rules = RuleSet::embedded().unwrap();
+        let models = |files: &[(&str, &str)]| {
+            let mut acc = Acc::default();
+            for (rel, src) in files {
+                source(
+                    &mut acc,
+                    &rules,
+                    &Prepared::new(&rules),
+                    rel,
+                    src,
+                    Language::Python,
+                );
+            }
+            assemble(acc, &rules)
+                .models
+                .into_iter()
+                .map(|m| (m.id, m.via))
+                .collect::<Vec<_>>()
+        };
+        let same = models(&[(
+            "a.py",
+            "a = 'gemini-2.5-pro'\nb = 'google/gemini-2.5-pro'\n",
+        )]);
+        assert_eq!(same.len(), 1, "{same:?}");
+        assert!(same[0].1.is_some(), "{same:?}");
+        let apart = models(&[
+            ("a.py", "a = 'gemini-2.5-pro'\n"),
+            ("b.py", "b = 'google/gemini-2.5-pro'\n"),
+        ]);
+        assert_eq!(apart.len(), 2, "{apart:?}");
+    }
+
+    #[test]
+    fn model_table_keys_are_not_models() {
+        let src = "PRICES = {\"gpt-4.1-nano\": (0.1, 0.4), 'gpt-4o': 1_000,}\nCTX = [(\"claude-sonnet-4-20250514\", 200_000)]\nm = call(\"gpt-4o-mini\", 0.2)\nuse = \"gpt-4.1-mini\"\n";
+        let acc = acc_of(src, "a.py", Language::Python);
+        let ids: Vec<_> = acc.models.keys().map(|k| k.1.as_str()).collect();
+        assert_eq!(ids, ["gpt-4.1-mini", "gpt-4o-mini"], "{ids:?}");
+    }
+
+    #[test]
+    fn generic_mcp_names_fall_back_to_url_or_package() {
+        assert_eq!(
+            url_label("https://api.example.com/v1/mcp?x=1"),
+            Some("api.example.com/mcp".to_owned())
+        );
+        assert_eq!(url_label("https://h.io/"), Some("h.io".to_owned()));
+        assert_eq!(url_label("nope"), None);
+        let acc = acc_of(
+            "from mcp import StdioServerParameters\nserver_params = StdioServerParameters(command=\"npx\", args=[\"-y\", \"pkg-x@1\"])\n",
+            "a.py",
+            Language::Python,
+        );
+        assert_eq!(acc.mcp[0].name, "pkg-x");
     }
 }
