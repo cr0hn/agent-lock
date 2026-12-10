@@ -11,11 +11,12 @@
 [[model]]
 provider = "bedrock"
 pattern = '^arn:aws(?:-[a-z]+)*:bedrock:[a-z0-9-]{1,20}:(?:\d{12})?:(?:foundation-model|inference-profile)/(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9](?:[a-z0-9.:-]*?[a-z0-9])?(?:-(?P<version>v\d+(?::\d+)?))?)$'
-pinned = '-v\d+(?::\d+)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
+pinned = '-v\d+(?:-\d+)?(?::\d+)?(?::\d+[a-z]*)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
 pinned_examples = [
   "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-sonnet-20240620-v1:0",
   "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-20250514-v1:0",
   "arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/amazon.nova-pro-v1:0",
+  "arn:aws:bedrock:us-east-1::foundation-model/amazon.rerank-v1:0",
 ]
 counter_examples = [
   "arn:aws:s3:::my-bucket",
@@ -26,7 +27,7 @@ counter_examples = [
 [[model]]
 provider = "bedrock"
 pattern = '^(?:(?P<via>bedrock)/)?(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9](?:[a-z0-9.:-]*?[a-z0-9])?(?:-(?P<version>v\d+(?::\d+)?))?)$'
-pinned = '-v\d+(?::\d+)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
+pinned = '-v\d+(?:-\d+)?(?::\d+)?(?::\d+[a-z]*)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
 pinned_examples = [
   "anthropic.claude-3-5-sonnet-20240620-v1:0",
   "us.anthropic.claude-sonnet-4-20250514-v1:0",
@@ -38,6 +39,9 @@ pinned_examples = [
   "meta.llama3-1-70b-instruct-v1:0",
   "cohere.embed-english-v3",
   "bedrock/anthropic.claude-3-haiku-20240307-v1:0",
+  "amazon.rerank-v1:0",
+  "cohere.rerank-v3-5:0",
+  "anthropic.claude-3-sonnet-20240229-v1:0:200k",
 ]
 alias_examples = ["amazon.nova-pro", "anthropic.claude-sonnet-4-5"]
 counter_examples = ["anthropic.com", "amazon.com", "meta.json", "openai.com", "amazon.nova-", "anthropic.claude-", "bedrock/amazon.nova-"]
@@ -57,7 +61,7 @@ counter_examples = ["azure/pipelines.yml", "azure/azure-sdk-for-python", "azure"
 # Vertex AI: `claude-...@YYYYMMDD` (the id is the Anthropic id, served by Google).
 [[model]]
 provider = "anthropic"
-pattern = '^(?:(?P<via>vertex_ai|vertexai|vertex)[:/])?(?P<id>claude-(?:[a-z]+-\d+(?:[-.]\d{1,2})?|\d+(?:[-.]\d+)?-[a-z]+)@(?P<version>\d{8}|latest))$'
+pattern = '^(?:(?P<via>vertex_ai|vertexai|vertex)[:/])?(?P<id>claude-(?:(?:opus|sonnet|haiku|fable)-\d+(?:[-.]\d{1,2})?|\d+(?:[-.]\d+)?-(?:opus|sonnet|haiku|fable))@(?P<version>\d{8}|latest))$'
 pinned = '@\d{8}$'
 pinned_examples = ["claude-3-5-sonnet@20240620", "claude-sonnet-4@20250514", "vertex_ai/claude-haiku-4-5@20251001"]
 alias_examples = ["claude-3-5-sonnet@latest"]
@@ -66,7 +70,7 @@ counter_examples = ["claude@2024", "user@20240101"]
 # Dateless ids from 4.6 on are the pinned snapshot; before 4.6 a dateless id or `-latest` is an alias.
 [[model]]
 provider = "anthropic"
-pattern = '^(?:(?P<via>anthropic|openrouter/anthropic)[:/])?(?P<id>claude-(?:[a-z]+-\d+(?:[-.]\d{1,2})?|\d+(?:[-.]\d+)?-[a-z]+|2(?:\.[01])?|instant-1(?:\.\d)?)(?:-(?P<version>\d{8}))?(?:-latest)?)$'
+pattern = '^(?:(?P<via>anthropic|openrouter/anthropic)[:/])?(?P<id>claude-(?:(?:opus|sonnet|haiku|fable)-\d+(?:[-.]\d{1,2})?|\d+(?:[-.]\d+)?-(?:opus|sonnet|haiku|fable)|2(?:\.[01])?|instant-1(?:\.\d)?)(?:-(?P<version>\d{8}))?(?:-latest)?)$'
 pinned = '-\d{8}$|^claude-[a-z]+-(?:4[-.](?:[6-9]|1\d)|[5-9](?:[-.]\d+)?)$'
 pinned_examples = [
   "claude-3-5-sonnet-20241022",
@@ -93,6 +97,8 @@ counter_examples = [
   "claude-code",
   "claude-desktop",
   "claude-agent-sdk",
+  "claude-3-rag",
+  "claude-code-2",
   "anthropic",
   "@anthropic-ai/sdk",
   "claude.md",
@@ -129,7 +135,7 @@ pinned_examples = ["o1-2024-12-17", "openai:o3-2025-04-16"]
 
 [[model]]
 provider = "openai"
-pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-4](?:\.[0-9]+)?o?(?:-(?:mini|nano|turbo|preview|instruct|audio|realtime|search|transcribe|tts|codex|chat|latest|vision|pro|high|\d{4}|\d+k))*|gpt-(?:[5-9]|[1-9][0-9])[a-z0-9.-]*?|gpt-(?:image|realtime|live|transcribe|audio|oss)[a-z0-9.-]*?|o[1-9]-(?:mini|pro|preview|deep-research)[a-z0-9-]*?|chatgpt-[a-z0-9.-]+?|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]+?|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
+pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-4](?:\.[0-9]+)?o?(?:-(?:mini|nano|turbo|preview|instruct|audio|realtime|search|transcribe|tts|codex|chat|latest|vision|pro|high|\d{4}|\d+k))*|gpt-(?:[5-9]|[1-9][0-9])(?:[a-z0-9.-]*?[a-z0-9])??|gpt-(?:image|realtime|live|transcribe|audio|oss)(?:[a-z0-9.-]*?[a-z0-9])??|o[1-9]-(?:mini|pro|preview|deep-research)(?:[a-z0-9-]*?[a-z0-9])??|chatgpt-[a-z0-9.-]*?[a-z0-9]|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]*?[a-z0-9]|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
 pinned = '-\d{4}-\d{2}-\d{2}$|-\d{4}(?:-preview)?$'
 pinned_examples = [
   "gpt-4o-2024-08-06",
@@ -150,6 +156,7 @@ alias_examples = [
   "gpt-4o-mini",
   "gpt-4.1",
   "gpt-5",
+  "gpt-6",
   "gpt-6.2-astra",
   "gpt-5-chat-latest",
   "chatgpt-4o-latest",
@@ -171,6 +178,10 @@ counter_examples = [
   "gpt",
   "gpt-",
   "gpt-engineer",
+  "gpt-5-",
+  "gpt-5.",
+  "gpt-image-",
+  "chatgpt-image-",
   "gpt-3.5-turbo-custom",
   "gpt-4-custom",
   "gpt-4o-mini-custom",
@@ -189,7 +200,7 @@ counter_examples = [
 
 [[model]]
 provider = "google"
-pattern = '^(?:(?P<via>gemini|vertex_ai|vertexai|googleai|google_genai|google_vertexai|google|openrouter/google)[:/])?(?:models/)?(?P<id>(?:gemini-(?:[a-z0-9.-]*\d[a-z0-9.-]*?|(?:pro|flash|ultra|nano)(?:-[a-z0-9.-]+?)?)|text-embedding-\d{3}|text-multilingual-embedding-\d{3}|embedding-001)(?:-(?P<version>\d{3}))?)$'
+pattern = '^(?:(?P<via>gemini|vertex_ai|vertexai|googleai|google_genai|google_vertexai|google|openrouter/google)[:/])?(?:models/)?(?P<id>(?:gemini-(?:[a-z0-9.-]*\d(?:[a-z0-9.-]*?[a-z0-9])??|(?:pro|flash|ultra|nano)(?:-[a-z0-9.-]*?[a-z0-9])??)|text-embedding-\d{3}|text-multilingual-embedding-\d{3}|embedding-001)(?:-(?P<version>\d{3}))?)$'
 pinned = '-\d{3}$'
 pinned_examples = [
   "gemini-1.5-pro-001",
@@ -220,6 +231,8 @@ alias_examples = [
 counter_examples = [
   "gemini",
   "gemini-cli",
+  "gemini-2.5-",
+  "gemini-3.1-",
   "gemini-extension",
   "models/",
   "models/user",
@@ -305,14 +318,14 @@ counter_examples = ["voyage", "voyage-sdk", "voyageai", "rerank"]
 
 [[model]]
 provider = "meta"
-pattern = '^(?:(?P<via>meta|meta-llama|openrouter/meta-llama)[:/])?(?P<id>(?:meta-)?llama-?[0-9][a-z0-9.-]*)$'
+pattern = '^(?:(?P<via>meta|meta-llama|openrouter/meta-llama)[:/])?(?P<id>(?:meta-)?llama(?:-[0-9](?:[a-z0-9.-]*[a-z0-9])?|[0-9](?:\.[0-9]+)?(?:-[a-z][a-z0-9.-]*[a-z0-9])?))$'
 # Decision: open-weight ids with an explicit size name fixed weights (pinned); a bare family+version
 # (`llama3`, `llama-3.1`) is what Ollama-style tags resolve to `:latest`, which can be repointed (alias).
 # Uppercase Hugging Face repos (`meta-llama/Llama-3.3-70B-Instruct`) belong to the Hugging Face rule.
 pinned = '-\d+(?:\.\d+)?b(?:-|$)'
-pinned_examples = ["llama-3.1-70b-instruct", "meta-llama-3-8b-instruct", "meta/llama-3.1-405b-instruct", "meta-llama/llama-3.3-70b-instruct", "llama-3.1-8b-instruct"]
+pinned_examples = ["llama-3.1-70b-instruct", "meta-llama-3-8b-instruct", "meta/llama-3.1-405b-instruct", "meta-llama/llama-3.3-70b-instruct", "llama-3.1-8b-instruct", "llama-3-8b-instruct"]
 alias_examples = ["llama3", "llama3.1", "llama-3.1", "meta/llama-3.1"]
-counter_examples = ["llama", "llama-cpp-python", "llama_index", "llama-index-core", "llama.png"]
+counter_examples = ["llama", "llama3-1", "llama3-8b", "llama-3.", "llama-cpp-python", "llama_index", "llama-index-core", "llama.png"]
 
 # --- DeepSeek ------------------------------------------------------------------------------------
 

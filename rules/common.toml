@@ -116,33 +116,34 @@ examples = ["betas=[\"context-1m-2025-08-07\"]"]
 
 [[env]]
 provider = "openai"
-pattern = '^OPENAI_[A-Z0-9_]+$'
-examples = ["OPENAI_API_KEY", "OPENAI_BASE_URL"]
+pattern = '^OPENAI_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
+examples = ["OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_FALLBACK_MODEL", "OPENAI_ORG_ID"]
+counter_examples = ["OPENAI_SESSION_ID", "OPENAI_AGENTS_TEST_PROFILE", "OPENAI_AGENTS_PYTHON"]
 
 [[env]]
 provider = "azure-openai"
-pattern = '^AZURE_OPENAI_[A-Z0-9_]+$'
+pattern = '^AZURE_OPENAI_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["AZURE_OPENAI_ENDPOINT"]
 
 [[env]]
 provider = "anthropic"
-pattern = '^ANTHROPIC_[A-Z0-9_]+$'
+pattern = '^ANTHROPIC_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["ANTHROPIC_API_KEY"]
 
 [[env]]
 provider = "bedrock"
-pattern = '^(?:AWS_BEDROCK_[A-Z0-9_]+|AWS_BEARER_TOKEN_BEDROCK|BEDROCK_[A-Z0-9_]+)$'
+pattern = '^(?:AWS_BEDROCK_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)|AWS_BEARER_TOKEN_BEDROCK|BEDROCK_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?))$'
 examples = ["AWS_BEARER_TOKEN_BEDROCK", "BEDROCK_MODEL_ID"]
 counter_examples = ["AWS_REGION"]
 
 [[env]]
 provider = "google"
-pattern = '^(?:GOOGLE_API_KEY|GEMINI_[A-Z0-9_]+|GOOGLE_GENAI_[A-Z0-9_]+|VERTEXAI_[A-Z0-9_]+|GOOGLE_CLOUD_PROJECT)$'
-examples = ["GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"]
+pattern = '^(?:GOOGLE_API_KEY|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_GENAI_USE_VERTEXAI|GOOGLE_CLOUD_PROJECT|(?:GEMINI|GOOGLE_GENAI|VERTEXAI)_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?))$'
+examples = ["GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_APPLICATION_CREDENTIALS"]
 
 [[env]]
 provider = "mistral"
-pattern = '^MISTRAL_[A-Z0-9_]+$'
+pattern = '^MISTRAL_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["MISTRAL_API_KEY"]
 
 [[env]]
@@ -152,52 +153,54 @@ examples = ["COHERE_API_KEY", "CO_API_KEY"]
 
 [[env]]
 provider = "groq"
-pattern = '^GROQ_[A-Z0-9_]+$'
+pattern = '^GROQ_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["GROQ_API_KEY"]
 
 [[env]]
 provider = "xai"
-pattern = '^XAI_[A-Z0-9_]+$'
+pattern = '^XAI_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["XAI_API_KEY"]
+counter_examples = ["XAI_SOURCE_VIDEO_URL"]
 
 [[env]]
 provider = "deepseek"
-pattern = '^DEEPSEEK_[A-Z0-9_]+$'
+pattern = '^DEEPSEEK_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["DEEPSEEK_API_KEY"]
 
 [[env]]
 provider = "together"
-pattern = '^TOGETHER_[A-Z0-9_]+$'
+pattern = '^TOGETHER_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["TOGETHER_API_KEY"]
 
 [[env]]
 provider = "fireworks"
-pattern = '^FIREWORKS_[A-Z0-9_]+$'
+pattern = '^FIREWORKS_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["FIREWORKS_API_KEY"]
 
 [[env]]
 provider = "openrouter"
-pattern = '^OPENROUTER_[A-Z0-9_]+$'
+pattern = '^OPENROUTER_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["OPENROUTER_API_KEY"]
 
 [[env]]
 provider = "huggingface"
-pattern = '^(?:HF_TOKEN|HUGGINGFACE_[A-Z0-9_]+|HUGGING_FACE_HUB_TOKEN|HF_API_TOKEN)$'
+pattern = '^(?:HF_TOKEN|HF_API_TOKEN|HUGGING_FACE_HUB_TOKEN|HUGGINGFACE_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?))$'
 examples = ["HF_TOKEN"]
 
 [[env]]
 provider = "ollama"
-pattern = '^OLLAMA_[A-Z0-9_]+$'
-examples = ["OLLAMA_HOST"]
+pattern = '^OLLAMA_(?:HOST|(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?))$'
+examples = ["OLLAMA_HOST", "OLLAMA_MODEL"]
+counter_examples = ["OLLAMA_NUM_PARALLEL"]
 
 [[env]]
 provider = "perplexity"
-pattern = '^(?:PERPLEXITY|PPLX)_[A-Z0-9_]+$'
+pattern = '^(?:PERPLEXITY|PPLX)_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["PERPLEXITY_API_KEY"]
 
 [[env]]
 provider = "litellm"
-pattern = '^LITELLM_[A-Z0-9_]+$'
+pattern = '^LITELLM_(?:[A-Z0-9_]+_)?(?:KEY|TOKEN|BASE_URL|API_BASE|ENDPOINT|API_VERSION|ORG(?:ANIZATION)?(?:_ID)?|PROJECT(?:_ID)?|REGION|MODEL(?:_ID|_NAME)?|DEPLOYMENT(?:_NAME)?)$'
 examples = ["LITELLM_MASTER_KEY"]
 
 # --- Endpoint hosts -> provider ---

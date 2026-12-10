@@ -14,7 +14,9 @@ patterns = [
   # guardrailIdentifier / guardrailVersion (boto3 kwargs, Converse guardrailConfig, TS objects,
   # LangChain guardrails={...}) and Strands guardrail_id / guardrail_version. Values may be
   # literals (recorded) or expressions such as os.environ[...] (usage recorded, value unknown).
-  '''["']?guardrail(?:Identifier|_identifier|_id|Id)["']?\s*[:=]\s*(?:["'](?P<identifier>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?)(?:[\s\S]{0,200}?["']?guardrail(?:Version|_version)["']?\s*[:=]\s*(?:["'](?P<version>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?))?''',
+  '''["']?guardrail(?:Identifier|_identifier)["']?\s*[:=]\s*(?:["'](?P<identifier>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?)(?:[\s\S]{0,200}?["']?guardrail(?:Version|_version)["']?\s*[:=]\s*(?:["'](?P<version>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?))?''',
+  # The short names `guardrail_id` / `guardrailId` are common outside Bedrock (`guardrail_id = id(g)`): a literal value is required.
+  '''["']?guardrail(?:_id|Id)["']?\s*[:=]\s*["'](?P<identifier>[^"'\s]+)["'](?:[\s\S]{0,200}?["']?guardrail(?:Version|_version)["']?\s*[:=]\s*(?:["'](?P<version>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?))?''',
   # InvokeModel headers.
   '''X-Amzn-Bedrock-GuardrailIdentifier["']\s*[:,=]\s*["'](?P<identifier>[^"'\s]+)["']''',
   # LangChain with the config held in a variable (a dict literal is read by the pattern above).
@@ -34,6 +36,8 @@ counter_examples = [
   "boto3.client('bedrock-runtime')",
   "ChatBedrock(model_id=MODEL)",
   "guardrail_id == 'x'",
+  "guardrail_id = id(guardrail)",
+  "guardrailId = getId()",
 ]
 
 [[guardrail]]
@@ -80,18 +84,45 @@ id = "openai-agents-guardrails"
 name = "OpenAI Agents SDK guardrails"
 language = "typescript"
 patterns = [
-  # new Agent({ inputGuardrails: [mathGuardrail] }): identifier = first listed guardrail.
-  # The identifier is only a list item (followed by `,` `]` or `}`), never `agent` in `agent.inputGuardrails.map(...)`.
-  '''\b(?:input|output)Guardrails\s*:\s*(?:\[\s*(?P<identifier>[A-Za-z_$][\w$]*)\s*[,\]}]|[^\[])''',
-  '''\b(?:Input|Output)Guardrail\b\s*=''',
+  # `inputGuardrails: [x]` is also the VoltAgent spelling, so it only counts in a file that imports
+  # `@openai/agents` (first match per file). The identifier is only a list item (followed by `,` `]`
+  # or `}`), never `agent` in `agent.inputGuardrails.map(...)`.
+  '''(?s)["']@openai/agents(?:-[a-z]+)?["'][\s\S]*?\b(?:input|output)Guardrails\s*:\s*(?:\[\s*(?P<identifier>[A-Za-z_$][\w$]*)\s*[,\]}]|[^\[])''',
+  '''(?s)["']@openai/agents(?:-[a-z]+)?["'][\s\S]*?\b(?:Input|Output)Guardrail\b\s*=''',
 ]
 examples = [
-  "new Agent({ name: 'a', inputGuardrails: [mathGuardrail] })",
-  "outputGuardrails: [{ name: 'pii', execute: run }]",
-  "inputGuardrails: agent.inputGuardrails.map(g => g)",
-  "const g: InputGuardrail = { name: 'x', execute }",
+  "import { Agent } from '@openai/agents';\nnew Agent({ name: 'a', inputGuardrails: [mathGuardrail] })",
+  "import { Agent } from '@openai/agents';\noutputGuardrails: [{ name: 'pii', execute: run }]",
+  "import { Agent } from '@openai/agents';\ninputGuardrails: agent.inputGuardrails.map(g => g)",
+  "import type { InputGuardrail } from '@openai/agents';\nconst g: InputGuardrail = { name: 'x', execute }",
 ]
-counter_examples = ["const inputGuardrailsEnabled = true", "guardrails: []"]
+counter_examples = [
+  "const inputGuardrailsEnabled = true",
+  "guardrails: []",
+  "import { Agent } from '@voltagent/core';\nnew Agent({ inputGuardrails: [noProfanity] })",
+  "const g = createInputGuardrail({ name: 'x', handler })",
+]
+
+[[guardrail]]
+id = "voltagent-guardrails"
+name = "VoltAgent guardrails"
+language = "typescript"
+patterns = [
+  # createInputGuardrail({ id: "x", ... }): identifier = id or name when it is a literal.
+  '''\bcreate(?:Input|Output)Guardrail\s*\((?:\s*\{\s*(?:id|name)\s*:\s*["'](?P<identifier>[^"']+)["'])?''',
+  # new Agent({ inputGuardrails: [x] }) in a file that imports `@voltagent/core` (first match per file).
+  '''(?s)["']@voltagent/core["'][\s\S]*?\b(?:input|output)Guardrails\s*:\s*(?:\[\s*(?P<identifier>[A-Za-z_$][\w$]*)\s*[,\]}]|[^\[])''',
+]
+examples = [
+  "const g = createInputGuardrail({ id: 'no-pii', name: 'No PII', handler })",
+  "const g = createOutputGuardrail({ handler })",
+  "import { Agent } from '@voltagent/core';\nnew Agent({ name: 'a', inputGuardrails: [noProfanity] })",
+]
+counter_examples = [
+  "const inputGuardrailsEnabled = true",
+  "createGuardrail()",
+  "import { Agent } from '@openai/agents';\nnew Agent({ inputGuardrails: [mathGuardrail] })",
+]
 
 [[guardrail]]
 id = "google-safety-settings"
@@ -186,10 +217,11 @@ id = "llama-guard"
 name = "Llama Guard / Prompt Guard"
 language = "any"
 patterns = [
-  # Model ids used as string literals (Hugging Face repo, Groq, Together, Ollama tag...). After the
-  # keyword only `-suffix`, a digit or an Ollama tag may follow, so `nemoguardrails.cli.chat` and
-  # `pkg.actions:function` (module paths) do not match.
-  '''(?i)["'](?P<identifier>(?:[a-z0-9._-]+/)?[a-z0-9._-]*(?:llama-?guard|prompt-?guard|shieldgemma|granite-guardian|nemoguard|qwen3guard|gpt-oss-safeguard)(?:-[a-z0-9._-]+|[0-9][a-z0-9._-]*)?(?::(?:latest|[a-z0-9._-]*[0-9][a-z0-9._-]*))?)["']''',
+  # Model ids (Hugging Face repo, Groq, Together, Ollama tag...) only where they are used: a
+  # `model=` / `model:` / `modelId` value, `from_pretrained(` or a provider call, so ids in model
+  # catalogues do not count. After the keyword only `-suffix`, a digit or an Ollama tag may follow
+  # (`nemoguard` needs a `-suffix`: a full id), so `nemoguardrails.cli.chat` does not match.
+  '''(?:\b(?:model|model_id|modelId|model_name|modelName|model_path|repo_id)["']?\s*[:=]\s*|\bfrom_pretrained\s*\(\s*|\b(?:groq|togetherai|together|ollama|openai|openrouter|fireworks|deepinfra|bedrock)(?:\.\w+)?\s*\(\s*)["'](?P<identifier>(?i:(?:[a-z0-9._-]+/)?[a-z0-9._-]*(?:(?:llama-?guard|prompt-?guard|shieldgemma|granite-guardian|qwen3guard|gpt-oss-safeguard)(?:-[a-z0-9._-]+|[0-9][a-z0-9._-]*)?|nemoguard-[a-z0-9._-]+)(?::(?:latest|[a-z0-9._-]*[0-9][a-z0-9._-]*))?))["']''',
   '''\bLlamaFirewall\s*\(''',
 ]
 examples = [
@@ -200,8 +232,9 @@ examples = [
   'tok = AutoTokenizer.from_pretrained("google/shieldgemma-2b")',
   "fw = LlamaFirewall(scanners={})",
   'model="nvidia/llama-3.1-nemoguard-8b-content-safety"',
+  'client = groq("meta-llama/llama-guard-4-12b")',
 ]
-counter_examples = ['"bodyguard"', '"meta-llama/Llama-3.1-8B-Instruct"', '"guard"', "llama_guard = None", '"nemoguardrails.cli.chat"', '"nemoguardrails.library.x.actions:y"', '"nemoguardrails"']
+counter_examples = ['"bodyguard"', '"meta-llama/Llama-3.1-8B-Instruct"', '"guard"', "llama_guard = None", '"nemoguardrails.cli.chat"', '"nemoguardrails.library.x.actions:y"', '"nemoguardrails"', '{ id: "meta-llama/llama-guard-4-12b", name: "Llama Guard 4" }', 'type ModelId = "meta-llama/llama-guard-4-12b"', 'model="nemoguard"', 'engine: "nvidia", model: nemoguard']
 
 [[guardrail]]
 id = "crewai-task-guardrail"
