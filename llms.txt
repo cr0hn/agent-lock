@@ -1,37 +1,33 @@
 # agent-lock
 
-> Rust CLI that pins the observable configuration of AI agents (model, prompts, skills, tools, MCP, declared guardrails and permissions) in a deterministic `agent.lock.json`, verifies it in CI and explains changes per agent, component and field. Works with any language: the project prints a JSON manifest and pipes it in.
+> Rust CLI that statically scans Python and TypeScript/JavaScript projects (never runs them) and writes `ai.lock`, a deterministic TOML lockfile of everything AI and agents: frameworks and provider SDKs with resolved versions, models (pinned, alias or dynamic), guardrails, inference settings, endpoints, provider env var names, tools with parameters, MCP servers, inline prompts, prompt files, skills and agent instruction files. A build then runs `agent-lock verify` to check the code still matches.
 
-## How to use it in a project
+## Commands
 
-1. Write an exporter in the project's language that builds the agent configuration from the same objects the application uses and prints a manifest v1 to stdout. It must not call the model, run tools, use the network or read secrets.
-2. `exporter | agent-lock generate -m -` writes `agent.lock.json`; commit it.
-3. CI: `exporter | agent-lock verify -m -` (exit 0 match, 1 drift, 2 invalid input/lock or missing required evidence). Optional `--require-complete prompts,tools,mcp,...`.
-4. Pull request review: `agent-lock diff base.lock.json agent.lock.json` (needs only the two locks).
-5. `agent-lock audit` shows what is pinned by content, by reference, or unresolved.
+- `agent-lock generate [--root DIR] [-l FILE]`: scan and write `ai.lock`.
+- `agent-lock verify [--require POLICIES] [--format text|json]`: exit 0 match, 1 differences (printed), 2 error or failed policy. Never writes.
+- `agent-lock diff` (lock vs project) or `agent-lock diff OLD NEW` (two lockfiles, needs nothing else).
+- `agent-lock audit [--require POLICIES]`: pinned vs alias vs dynamic models, unpinned MCP servers, components without locked versions, guardrails.
+- `agent-lock export [-o FILE]`: CycloneDX 1.6 JSON.
+- `agent-lock rules`: frameworks, SDKs, model families and guardrails this build detects.
+- Policies: `pinned-models`, `pinned-mcp`, `resolved-versions`, `guardrails`.
 
-## Manifest v1 (input)
+## Typical use
 
-```json
-{"manifest_version": 1, "agents": [{
-  "id": "soporte",
-  "model": {"provider": "openai", "id": "gpt-4o-2024-08-06", "mutable": false, "options": {"temperature": 0}},
-  "prompts": [{"id": "system", "path": "prompts/system.md", "template": false}],
-  "skills": [{"id": "triage", "path": "skills/triage", "source": "optional reference"}],
-  "tools": [{"id": "crear_ticket", "description": "...", "input_schema": {"type": "object"}, "output_schema": {}}],
-  "mcp": [{"id": "tickets", "transport": "streamable-http", "server": "https://mcp.example.com/tickets", "catalog_path": "optional tools/list snapshot"}],
-  "guardrails": [{"id": "aprobacion_escrituras", "version": "v2", "config": {"requires_human": true}}],
-  "permissions": [{"id": "tickets.write", "source": "policy:support-writes"}],
-  "unresolved": {"<component>": "<reason it depends on runtime data>"}
-}]}
-```
+1. `agent-lock generate`, commit `ai.lock`.
+2. Build/CI step: `agent-lock verify`.
+3. On an intended change: read the diff, `agent-lock generate`, commit `ai.lock` with the change.
 
-Rules: unknown fields are rejected; a missing component is recorded as unresolved (not as empty); prompts take exactly one of `path` (hashed), `text` (hashed, not stored), `sha256`, `unresolved`; items may be `{"id": "...", "unresolved": "reason"}`; paths are relative to `--root`; credential-like keys in `options`/`config` are rejected; never export filled prompts, headers, env vars or SDK objects.
+## Facts to rely on
+
+- Never reads `.env` files with values, never stores prompt text, strips URL credentials and query strings, redacts credential-like command arguments.
+- Paths are relative and `/`-separated; line endings are normalized before hashing; no timestamps.
+- `rules` in `ai.lock` is the SHA-256 of the embedded rules; a different agent-lock version reports "Detection rules changed".
+- Detection is regex over comment-free source: it records literals, not values computed at runtime.
 
 ## Docs
 
-- [README](README.md): what the check proves and does not prove, commands, CI flow.
-- [Formats](docs/format.md): manifest and lockfile v1, canonical serialization, skill fingerprint rules.
-- [JSON Schemas](schemas/): `manifest.v1.schema.json`, `lock.v1.schema.json`.
-- [CI workflow to copy](docs/ci/agent-lock.yml).
-- [Python example (Pydantic AI)](examples/python-pydantic-ai/), [TypeScript example (Vercel AI SDK)](examples/typescript-ai-sdk/).
+- [README](README.md)
+- [Lock format](docs/format.md)
+- [Rules and how to add them](docs/rules.md)
+- Rule files: `rules/python.toml`, `rules/typescript.toml`, `rules/models.toml`, `rules/guardrails.toml`, `rules/common.toml`

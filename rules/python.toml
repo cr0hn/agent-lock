@@ -1,5 +1,7 @@
 # Python frameworks, provider SDKs, gateways, guardrail and MCP libraries, tools and MCP in code.
 # Every rule carries examples; `cargo test` checks them. See docs/rules.md.
+# Imports run on comment-free source (string literals intact). A rule listing a package that
+# several SDKs share (openai, boto3, transformers) uses `usage_required`.
 
 [[package]]
 id = "pydantic-ai"
@@ -8,8 +10,198 @@ kind = "framework"
 ecosystem = "pypi"
 packages = ["pydantic-ai", "pydantic-ai-slim"]
 imports = ['(?m)^\s*(?:from|import)\s+pydantic_ai\b']
-examples = ["from pydantic_ai import Agent", "import pydantic_ai"]
-counter_examples = ["from pydantic import BaseModel"]
+examples = ['from pydantic_ai import Agent', 'import pydantic_ai']
+counter_examples = ['from pydantic import BaseModel']
+
+[[package]]
+id = "langchain"
+name = "LangChain"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["langchain", "langchain-core", "langchain-community", "langchain-text-splitters", "langchain-openai", "langchain-anthropic", "langchain-aws", "langchain-google-genai", "langchain-google-vertexai", "langchain-ollama", "langchain-mistralai", "langchain-groq", "langchain-cohere", "langchain-together", "langchain-fireworks", "langchain-xai", "langchain-huggingface", "langchain-mcp-adapters"]
+imports = ['(?m)^\s*(?:from|import)\s+langchain(?:_[a-z0-9_]+)?\b']
+examples = ['from langchain.agents import create_agent', 'from langchain_core.messages import SystemMessage', 'from langchain_openai import ChatOpenAI', 'import langchain_anthropic', 'from langchain_mcp_adapters.client import MultiServerMCPClient']
+counter_examples = ['from langchainhub import x', 'import openai']
+
+[[package]]
+id = "langgraph"
+name = "LangGraph"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["langgraph"]
+imports = ['(?m)^\s*(?:from|import)\s+langgraph\b']
+examples = ['from langgraph.graph import StateGraph', 'import langgraph']
+counter_examples = ['from langchain.agents import create_agent']
+
+[[package]]
+id = "llamaindex"
+name = "LlamaIndex"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["llama-index", "llama-index-core", "llama-index-tools-mcp"]
+imports = ['(?m)^\s*(?:from|import)\s+llama_index\b']
+examples = ['from llama_index.core.agent.workflow import FunctionAgent', 'from llama_index.llms.openai import OpenAI']
+counter_examples = ['import llama']
+
+[[package]]
+id = "crewai"
+name = "CrewAI"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["crewai", "crewai-tools"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:crewai|crewai_tools)\b']
+examples = ['from crewai import Agent, Crew', 'from crewai_tools import SerperDevTool']
+counter_examples = ['import crew']
+
+[[package]]
+id = "autogen"
+name = "AutoGen"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["autogen-agentchat", "autogen-core", "autogen-ext"]
+imports = ['(?m)^\s*(?:from|import)\s+autogen_(?:agentchat|core|ext)\b']
+examples = ['from autogen_agentchat.agents import AssistantAgent', 'from autogen_ext.models.openai import OpenAIChatCompletionClient']
+counter_examples = ['import autogen_utils']
+
+[[package]]
+id = "ag2"
+name = "AG2"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["ag2", "pyautogen"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:autogen|ag2)\b']
+examples = ['import autogen', 'from autogen import ConversableAgent', 'import ag2']
+counter_examples = ['from autogen_agentchat.agents import AssistantAgent']
+
+[[package]]
+id = "semantic-kernel"
+name = "Semantic Kernel"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["semantic-kernel"]
+imports = ['(?m)^\s*(?:from|import)\s+semantic_kernel\b']
+examples = ['import semantic_kernel as sk', 'from semantic_kernel.functions import kernel_function']
+counter_examples = ['import semantic_kernels']
+
+[[package]]
+id = "microsoft-agent-framework"
+name = "Microsoft Agent Framework"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["agent-framework"]
+imports = ['(?m)^\s*(?:from|import)\s+agent_framework\b']
+examples = ['from agent_framework import Agent', 'from agent_framework.openai import OpenAIChatClient']
+counter_examples = ['import agent_frameworks']
+
+[[package]]
+id = "openai-agents"
+name = "OpenAI Agents SDK"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["openai-agents"]
+imports = ['(?m)^\s*from\s+agents\s+import\s+[^\n(]*\b(?:Agent|Runner|function_tool|handoff|RunConfig|ModelSettings)\b', '(?m)^\s*from\s+agents\s+import\s*\([^)]*\b(?:Agent|Runner|function_tool|handoff|RunConfig|ModelSettings)\b', '(?m)^\s*from\s+agents\.(?:mcp|extensions|models|tracing|realtime|voice)\b']
+examples = ['from agents import Agent, Runner', 'from agents import function_tool', "from agents import (\n    Agent,\n    Runner,\n)", 'from agents.mcp import MCPServerStdio', 'from agents.extensions.models.litellm_model import LitellmModel']
+counter_examples = ['from agents import helper', 'from my_agents import Agent', 'import agents']
+
+[[package]]
+id = "google-adk"
+name = "Google ADK"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["google-adk"]
+imports = ['(?m)^\s*(?:from|import)\s+google\.adk\b']
+examples = ['from google.adk.agents import LlmAgent', 'from google.adk import Agent']
+counter_examples = ['from google.cloud import storage', 'from google import genai']
+
+[[package]]
+id = "agno"
+name = "Agno"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["agno"]
+imports = ['(?m)^\s*(?:from|import)\s+agno\b']
+examples = ['from agno.agent import Agent', 'import agno']
+counter_examples = ['import agnostic']
+
+[[package]]
+id = "smolagents"
+name = "smolagents"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["smolagents"]
+imports = ['(?m)^\s*(?:from|import)\s+smolagents\b']
+examples = ['from smolagents import CodeAgent, tool', 'import smolagents']
+
+[[package]]
+id = "haystack"
+name = "Haystack"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["haystack-ai", "haystack-experimental", "farm-haystack"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:haystack|haystack_integrations)\b']
+examples = ['from haystack.components.agents import Agent', 'from haystack_integrations.components.generators.ollama import OllamaGenerator', 'import haystack']
+counter_examples = ['import haystacks']
+
+[[package]]
+id = "dspy"
+name = "DSPy"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["dspy", "dspy-ai"]
+imports = ['(?m)^\s*(?:from|import)\s+dspy\b']
+examples = ['import dspy', 'from dspy import ChainOfThought']
+counter_examples = ['import dspy_utils']
+
+[[package]]
+id = "strands-agents"
+name = "Strands Agents"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["strands-agents", "strands-agents-tools"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:strands|strands_tools)\b']
+examples = ['from strands import Agent, tool', 'from strands.models import BedrockModel', 'from strands_tools import calculator']
+counter_examples = ['import strands_extra']
+
+[[package]]
+id = "atomic-agents"
+name = "Atomic Agents"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["atomic-agents"]
+imports = ['(?m)^\s*(?:from|import)\s+atomic_agents\b']
+examples = ['from atomic_agents import AtomicAgent, AgentConfig', 'from atomic_agents.context import ChatHistory']
+counter_examples = ['import atomic_agent']
+
+[[package]]
+id = "letta"
+name = "Letta"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["letta", "letta-client"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:letta_client|letta)\b']
+examples = ['from letta_client import Letta', 'import letta']
+counter_examples = ['import letter']
+
+[[package]]
+id = "claude-agent-sdk"
+name = "Claude Agent SDK"
+kind = "framework"
+ecosystem = "pypi"
+packages = ["claude-agent-sdk", "claude-code-sdk"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:claude_agent_sdk|claude_code_sdk)\b']
+examples = ['from claude_agent_sdk import query, ClaudeAgentOptions', 'import claude_agent_sdk']
+counter_examples = ['from anthropic import Anthropic']
+
+[[package]]
+id = "openai-sdk-python"
+name = "OpenAI Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "openai"
+packages = ["openai"]
+imports = ['(?m)^\s*(?:from|import)\s+openai\b']
+examples = ['import openai', 'from openai import OpenAI, AsyncOpenAI', 'from openai.types.chat import ChatCompletion']
+counter_examples = ['from langchain_openai import ChatOpenAI', 'from openai_agents import x', 'from agents import Agent', 'import openai_utils']
 
 [[package]]
 id = "anthropic-sdk-python"
@@ -20,6 +212,252 @@ provider = "anthropic"
 packages = ["anthropic"]
 imports = ['(?m)^\s*(?:from|import)\s+anthropic\b']
 examples = ["import anthropic", "from anthropic import AnthropicBedrock"]
+counter_examples = ["from langchain_anthropic import ChatAnthropic", "import anthropic_helpers"]
+
+[[package]]
+id = "azure-openai"
+name = "Azure OpenAI (openai client)"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "azure-openai"
+packages = ["openai"]
+usage_required = true
+imports = ['\bAsyncAzureOpenAI\(|\bAzureOpenAI\(', '''["'][^"']*\.openai\.azure\.com''']
+examples = ['client = AzureOpenAI(azure_endpoint=e, api_version=v)', 'c = AsyncAzureOpenAI()', 'OpenAI(base_url="https://res.openai.azure.com/openai/v1/")']
+counter_examples = ['client = OpenAI()', 'from openai import AzureOpenAIX']
+
+[[package]]
+id = "google-genai"
+name = "Google Gen AI SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "google"
+packages = ["google-genai", "google-generativeai"]
+imports = ['(?m)^\s*from\s+google\s+import\s+[^\n]*\bgenai\b', '(?m)^\s*(?:from|import)\s+google\.(?:genai|generativeai)\b']
+examples = ['from google import genai', 'from google.genai import types', 'import google.generativeai as genai', 'from google import generativeai as genai']
+counter_examples = ['from google.cloud import storage', 'from google.adk.agents import Agent', 'from google import auth']
+
+[[package]]
+id = "vertexai"
+name = "Vertex AI SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "vertex"
+packages = ["google-cloud-aiplatform"]
+imports = ['(?m)^\s*(?:from|import)\s+vertexai\b', '(?m)^\s*from\s+google\.cloud\s+import\s+[^\n]*\baiplatform\b']
+examples = ['import vertexai', 'from vertexai.generative_models import GenerativeModel', 'from google.cloud import aiplatform']
+counter_examples = ['from google.cloud import storage', 'import vertexai_helpers']
+
+[[package]]
+id = "mistral-sdk"
+name = "Mistral Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "mistral"
+packages = ["mistralai"]
+imports = ['(?m)^\s*(?:from|import)\s+mistralai\b']
+examples = ['from mistralai import Mistral', 'from mistralai.client import Mistral', 'import mistralai']
+counter_examples = ['from langchain_mistralai import ChatMistralAI']
+
+[[package]]
+id = "cohere-sdk"
+name = "Cohere Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "cohere"
+packages = ["cohere"]
+imports = ['(?m)^\s*(?:from|import)\s+cohere\b']
+examples = ['import cohere', 'from cohere import ClientV2']
+counter_examples = ['from langchain_cohere import ChatCohere', 'import coherent']
+
+[[package]]
+id = "groq-sdk"
+name = "Groq Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "groq"
+packages = ["groq"]
+imports = ['(?m)^\s*(?:from|import)\s+groq\b']
+examples = ['from groq import Groq', 'import groq']
+counter_examples = ['from langchain_groq import ChatGroq']
+
+[[package]]
+id = "ollama-python"
+name = "Ollama Python library"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "ollama"
+packages = ["ollama"]
+imports = ['(?m)^\s*(?:from|import)\s+ollama\b']
+examples = ['import ollama', 'from ollama import chat, Client']
+counter_examples = ['from langchain_ollama import ChatOllama']
+
+[[package]]
+id = "huggingface-hub"
+name = "Hugging Face Hub (Inference)"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "huggingface"
+packages = ["huggingface-hub"]
+imports = ['(?m)^\s*(?:from|import)\s+huggingface_hub\b']
+examples = ['from huggingface_hub import InferenceClient', 'import huggingface_hub']
+counter_examples = ['from langchain_huggingface import HuggingFaceEndpoint']
+
+[[package]]
+id = "transformers"
+name = "Hugging Face Transformers"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "huggingface"
+packages = ["transformers"]
+usage_required = true
+imports = ['(?m)^\s*from\s+transformers\s+import\s+[^\n(]*\b(?:pipeline|AutoModelFor\w+|AutoTokenizer|TextGenerationPipeline)\b', '(?m)^\s*from\s+transformers\s+import\s*\([^)]*\b(?:pipeline|AutoModelFor\w+|AutoTokenizer)\b']
+examples = ['from transformers import pipeline', 'from transformers import AutoModelForCausalLM, AutoTokenizer', "from transformers import (\n    AutoModelForCausalLM,\n)"]
+counter_examples = ['from transformers import TrainingArguments', 'import transformers']
+
+[[package]]
+id = "together-sdk"
+name = "Together Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "together"
+packages = ["together"]
+imports = ['(?m)^\s*(?:from|import)\s+together\b']
+examples = ['from together import Together', 'import together']
+counter_examples = ['from langchain_together import ChatTogether', 'import togetherness']
+
+[[package]]
+id = "fireworks-sdk"
+name = "Fireworks AI Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "fireworks"
+packages = ["fireworks-ai"]
+imports = ['(?m)^\s*(?:from|import)\s+fireworks\b']
+examples = ['from fireworks import Fireworks', 'from fireworks.client import Fireworks']
+counter_examples = ['from langchain_fireworks import ChatFireworks']
+
+[[package]]
+id = "xai-sdk"
+name = "xAI Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "xai"
+packages = ["xai-sdk"]
+imports = ['(?m)^\s*(?:from|import)\s+xai_sdk\b']
+examples = ['from xai_sdk import Client', 'import xai_sdk']
+counter_examples = ['from langchain_xai import ChatXAI']
+
+[[package]]
+id = "voyageai"
+name = "Voyage AI Python SDK"
+kind = "provider-sdk"
+ecosystem = "pypi"
+provider = "voyage"
+packages = ["voyageai"]
+imports = ['(?m)^\s*(?:from|import)\s+voyageai\b']
+examples = ['import voyageai', 'from voyageai import Client']
+counter_examples = ['import voyage']
+
+[[package]]
+id = "litellm"
+name = "LiteLLM"
+kind = "gateway"
+ecosystem = "pypi"
+packages = ["litellm"]
+imports = ['(?m)^\s*(?:from|import)\s+litellm\b']
+examples = ['import litellm', 'from litellm import completion, Router']
+counter_examples = ['import litellm_proxy_x']
+
+[[package]]
+id = "openrouter-sdk"
+name = "OpenRouter Python SDK"
+kind = "gateway"
+ecosystem = "pypi"
+packages = ["openrouter"]
+imports = ['(?m)^\s*(?:from|import)\s+openrouter\b']
+examples = ['from openrouter import OpenRouter', 'import openrouter']
+counter_examples = ['from langchain_openrouter import ChatOpenRouter']
+
+[[package]]
+id = "portkey"
+name = "Portkey"
+kind = "gateway"
+ecosystem = "pypi"
+packages = ["portkey-ai"]
+imports = ['(?m)^\s*(?:from|import)\s+portkey_ai\b']
+examples = ['from portkey_ai import Portkey', 'import portkey_ai']
+counter_examples = ['import portkey']
+
+[[package]]
+id = "guardrails-ai"
+name = "Guardrails AI"
+kind = "guardrail"
+ecosystem = "pypi"
+packages = ["guardrails-ai"]
+imports = ['(?m)^\s*(?:from|import)\s+guardrails\b']
+examples = ['from guardrails import Guard', 'import guardrails as gd', 'from guardrails.hub import ToxicLanguage']
+counter_examples = ['import guardrails_extra', 'from nemoguardrails import LLMRails']
+
+[[package]]
+id = "nemo-guardrails"
+name = "NVIDIA NeMo Guardrails"
+kind = "guardrail"
+ecosystem = "pypi"
+packages = ["nemoguardrails"]
+imports = ['(?m)^\s*(?:from|import)\s+nemoguardrails\b']
+examples = ['from nemoguardrails import LLMRails, RailsConfig', 'import nemoguardrails']
+counter_examples = ['from guardrails import Guard']
+
+[[package]]
+id = "llm-guard"
+name = "LLM Guard"
+kind = "guardrail"
+ecosystem = "pypi"
+packages = ["llm-guard"]
+imports = ['(?m)^\s*(?:from|import)\s+llm_guard\b']
+examples = ['from llm_guard import scan_prompt', 'from llm_guard.input_scanners import Anonymize']
+counter_examples = ['import llm']
+
+[[package]]
+id = "presidio"
+name = "Microsoft Presidio"
+kind = "guardrail"
+ecosystem = "pypi"
+packages = ["presidio-analyzer", "presidio-anonymizer"]
+imports = ['(?m)^\s*(?:from|import)\s+(?:presidio_analyzer|presidio_anonymizer)\b']
+examples = ['from presidio_analyzer import AnalyzerEngine', 'from presidio_anonymizer import AnonymizerEngine']
+counter_examples = ['import presidio']
+
+[[package]]
+id = "azure-content-safety"
+name = "Azure AI Content Safety"
+kind = "guardrail"
+ecosystem = "pypi"
+packages = ["azure-ai-contentsafety"]
+imports = ['(?m)^\s*(?:from|import)\s+azure\.ai\.contentsafety\b']
+examples = ['from azure.ai.contentsafety import ContentSafetyClient', 'import azure.ai.contentsafety.models']
+counter_examples = ['from azure.ai.inference import ChatCompletionsClient']
+
+[[package]]
+id = "mcp-sdk"
+name = "MCP Python SDK"
+kind = "mcp"
+ecosystem = "pypi"
+packages = ["mcp"]
+imports = ['(?m)^\s*(?:from|import)\s+mcp\b']
+examples = ['from mcp import ClientSession, StdioServerParameters', 'from mcp.server.fastmcp import FastMCP', 'import mcp']
+counter_examples = ['from fastmcp import FastMCP', 'import mcp_utils']
+
+[[package]]
+id = "fastmcp"
+name = "FastMCP"
+kind = "mcp"
+ecosystem = "pypi"
+packages = ["fastmcp"]
+imports = ['(?m)^\s*(?:from|import)\s+fastmcp\b']
+examples = ['from fastmcp import FastMCP, Client', 'import fastmcp']
+counter_examples = ['from mcp.server.fastmcp import FastMCP']
 
 [[package]]
 id = "bedrock-boto3"
@@ -33,21 +471,248 @@ imports = ['''client\(\s*(?:service_name\s*=\s*)?["']bedrock(?:-runtime|-agent-r
 examples = ["boto3.client('bedrock-runtime')", "session.client(service_name=\"bedrock-runtime\", region_name=r)"]
 counter_examples = ["boto3.client('s3')"]
 
+# ---- tools: the pattern matches the decorator line only; the engine reads the next `def` ----
+
 [[tool]]
 id = "python-tool-decorator"
 language = "python"
 pattern = '''(?m)^[ \t]*@(?:[A-Za-z_]\w*\.)*(?:tool|tool_plain|function_tool)\b(?:\(\s*(?:name\s*=\s*)?["'](?P<name>[^"']+)["'][^)]*\)|\([^)]*\))?[ \t]*$'''
-examples = ["@agent.tool", "@agent.tool_plain", "@function_tool", "@tool(\"search\")", "@mcp.tool()"]
+examples = [
+  "@agent.tool", "@agent.tool_plain", "@function_tool", "@tool(\"search\")", "@mcp.tool()",
+  "    @mcp.tool(name=\"add\")", "@tool(\"Search the web\")", "@function_tool(timeout=5)",
+  "@tool(description=\"x\")", "@langchain.tools.tool",
+]
+
+[[tool]]
+id = "semantic-kernel-function"
+language = "python"
+pattern = '''(?m)^[ \t]*@kernel_function\b(?:\([^)]*?\bname\s*=\s*["'](?P<name>[^"']+)["'][^)]*\)|\([^)]*\))?[ \t]*$'''
+examples = ["@kernel_function", "@kernel_function(name=\"get_state\", description=\"Gets it\")", "    @kernel_function(description=\"x\")"]
+
+# ---- MCP servers attached in code ----
 
 [[mcp_code]]
 id = "pydantic-ai-mcp-http"
 language = "python"
 pattern = '''MCPServer(?P<transport>StreamableHTTP|SSE|HTTP)\(\s*(?:url\s*=\s*)?["'](?P<url>[^"']+)'''
-examples = ["MCPServerStreamableHTTP('https://mcp.example.com/mcp')"]
+examples = ["MCPServerStreamableHTTP('https://mcp.example.com/mcp')", "MCPServerSSE(url=\"http://localhost:3001/sse\")", "MCPServerHTTP(url=\"https://x.dev/mcp\", streamable=True)"]
+counter_examples = ["MCPServerStdio('deno')"]
+
+[[mcp_code]]
+id = "mcp-server-stdio-command"
+language = "python"
+pattern = '''\bMCPServerStdio\(\s*(?:command\s*=\s*)?["'](?P<command>[^"']+)["']'''
+examples = ["MCPServerStdio('deno', args=['run'])", "MCPServerStdio(command=\"python\", args=[\"srv.py\"])"]
+counter_examples = ["MCPServerStdio(params={\"command\": \"npx\"})"]
+
+[[mcp_code]]
+id = "pydantic-ai-mcp-toolset"
+language = "python"
+pattern = '''\bMCPToolset\(\s*(?:url\s*=\s*)?["'](?P<url>https?://[^"']+)["']'''
+examples = ["MCPToolset('http://localhost:8000/mcp')", "MCPToolset(url=\"https://mcp.example.com/sse\")"]
+counter_examples = ["MCPToolset('mcp_config.json')"]
+
+[[mcp_code]]
+id = "openai-agents-mcp-stdio"
+language = "python"
+pattern = '''\bMCPServerStdio\([^{)]*?params\s*=\s*\{\s*["']command["']\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["MCPServerStdio(params={\"command\": \"npx\", \"args\": [\"-y\", \"@x/y\"]})", "MCPServerStdio(\n    name=\"fs\",\n    params={\n        \"command\": \"uvx\",\n    },\n)"]
+counter_examples = ["MCPServerStdio('deno')"]
+
+[[mcp_code]]
+id = "openai-agents-mcp-http"
+language = "python"
+pattern = '''\bMCPServer(?P<transport>StreamableHttp|Sse)\([^{)]*?params\s*=\s*\{\s*["']url["']\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["MCPServerStreamableHttp(params={\"url\": \"http://localhost:8000/mcp\"})", "MCPServerSse(name=\"s\", params={\"url\": \"https://x.dev/sse\"})"]
+
+[[mcp_code]]
+id = "hosted-mcp-server-url"
+language = "python"
+pattern = '''["']server_url["']\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["HostedMCPTool(tool_config={\"type\": \"mcp\", \"server_label\": \"d\", \"server_url\": \"https://gitmcp.io/openai/codex\"})"]
+counter_examples = ["{\"server_label\": \"d\"}"]
+
+[[mcp_code]]
+id = "mcp-stdio-server-parameters"
+language = "python"
+pattern = '''\bStdioServerParameters\(\s*command\s*=\s*["'](?P<command>[^"']+)["']'''
+examples = ["StdioServerParameters(command=\"npx\", args=[\"-y\", \"pkg\"])", "StdioServerParameters(\n    command=\"python\",\n)"]
+counter_examples = ["StdioServerParameters(args=[])"]
+
+[[mcp_code]]
+id = "mcp-client-url"
+language = "python"
+pattern = '''\b(?P<transport>sse|streamablehttp|streamable_http)_client\(\s*(?:url\s*=\s*)?["'](?P<url>[^"']+)["']'''
+examples = ["sse_client(\"http://localhost:8000/sse\")", "streamablehttp_client(url=\"https://x.dev/mcp\")", "streamable_http_client('https://x.dev/mcp')"]
+counter_examples = ["stdio_client(params)"]
+
+[[mcp_code]]
+id = "strands-mcp-client-url"
+language = "python"
+pattern = '''\bMCPClient\(\s*url\s*=\s*["'](?P<url>[^"']+)["']'''
+examples = ["MCPClient(url=\"https://example.com/mcp\", auto_reconnect=True)"]
+counter_examples = ["MCPClient(model=m, api_key=k)"]
+
+[[mcp_code]]
+id = "adk-mcp-connection-url"
+language = "python"
+pattern = '''\b(?P<transport>StreamableHTTP|Sse)ConnectionParams\(\s*url\s*=\s*["'](?P<url>[^"']+)["']'''
+examples = ["StreamableHTTPConnectionParams(url=\"http://localhost:8001/mcp\")", "SseConnectionParams(url=\"https://x.dev/sse\", headers=h)"]
+counter_examples = ["StdioConnectionParams(server_params=p)"]
+
+[[mcp_code]]
+id = "agno-mcp-tools"
+language = "python"
+pattern = '''\bMCPTools\(\s*(?:command\s*=\s*)?["'](?P<command>[^"']+)["']'''
+examples = ["MCPTools(\"npx -y @x/server\")", "MCPTools(command=\"uvx mcp-server-git\")"]
+counter_examples = ["MultiMCPTools([\"a\"])", "MCPTools(url=\"https://x.dev/mcp\")"]
+
+[[mcp_code]]
+id = "agno-mcp-tools-url"
+language = "python"
+pattern = '''\bMCPTools\([^)]*?\burl\s*=\s*["'](?P<url>[^"']+)["']'''
+examples = ["MCPTools(url=\"https://docs.agno.com/mcp\")", "MCPTools(transport=\"streamable-http\", url=\"http://x/mcp\")"]
+
+[[mcp_code]]
+id = "maf-mcp-stdio-tool"
+language = "python"
+pattern = '''\bMCPStdioTool\([^)]*?\bcommand\s*=\s*["'](?P<command>[^"']+)["']'''
+examples = ["MCPStdioTool(name=\"calc\", command=\"uvx\", args=[\"mcp-server-calculator\"])"]
+
+[[mcp_code]]
+id = "maf-mcp-http-tool"
+language = "python"
+pattern = '''\bMCPStreamableHTTPTool\([^)]*?\burl\s*=\s*["'](?P<url>[^"']+)["']'''
+examples = ["MCPStreamableHTTPTool(name=\"docs\", url=\"https://learn.microsoft.com/api/mcp\")"]
+
+[[mcp_code]]
+id = "claude-agent-sdk-mcp-stdio"
+language = "python"
+pattern = '''\bmcp_servers\s*=\s*\{[^}]*?["']command["']\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["ClaudeAgentOptions(mcp_servers={\"fs\": {\"command\": \"npx\", \"args\": [\"-y\", \"x\"]}})", "mcp_servers = {\"a\": {\"type\": \"stdio\", \"command\": \"uvx\"}}"]
+counter_examples = ["mcp_servers = {\"a\": {\"url\": \"https://x\"}}"]
+
+[[mcp_code]]
+id = "claude-agent-sdk-mcp-url"
+language = "python"
+pattern = '''\bmcp_servers\s*=\s*\{[^}]*?["']url["']\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["mcp_servers={\"docs\": {\"type\": \"http\", \"url\": \"https://x.dev/mcp\"}}"]
+counter_examples = ["mcp_servers={\"a\": {\"command\": \"npx\"}}"]
+
+[[mcp_code]]
+id = "langchain-mcp-client-url"
+language = "python"
+pattern = '''\bMultiServerMCPClient\(\s*\{[^}]*?["']url["']\s*:\s*["'](?P<url>[^"']+)["']'''
+examples = ["MultiServerMCPClient({\"math\": {\"url\": \"http://localhost:8000/mcp\", \"transport\": \"streamable_http\"}})"]
+
+[[mcp_code]]
+id = "langchain-mcp-client-stdio"
+language = "python"
+pattern = '''\bMultiServerMCPClient\(\s*\{[^}]*?["']command["']\s*:\s*["'](?P<command>[^"']+)["']'''
+examples = ["MultiServerMCPClient({\"math\": {\"command\": \"python\", \"args\": [\"s.py\"], \"transport\": \"stdio\"}})"]
+
+[[mcp_code]]
+id = "crewai-mcps-url"
+language = "python"
+pattern = '''\bmcps\s*=\s*\[\s*["'](?P<url>https?://[^"']+)["']'''
+examples = ["Agent(role=\"r\", mcps=[\"https://mcp.exa.ai/mcp?api_key=k\"])"]
+counter_examples = ["mcps=[\"some-slug\"]"]
+
+[[mcp_code]]
+id = "llamaindex-mcp-client-url"
+language = "python"
+pattern = '''\bBasicMCPClient\(\s*["'](?P<url>https?://[^"']+)["']'''
+examples = ["BasicMCPClient(\"http://127.0.0.1:8000/sse\")"]
+counter_examples = ["BasicMCPClient(\"python\", args=[\"s.py\"])"]
+
+[[mcp_code]]
+id = "llamaindex-mcp-client-command"
+language = "python"
+pattern = '''\bBasicMCPClient\(\s*["'](?P<command>[A-Za-z][\w.-]*)["']'''
+examples = ["BasicMCPClient(\"python\", args=[\"s.py\"])"]
+counter_examples = ["BasicMCPClient(\"http://127.0.0.1:8000/sse\")"]
+
+[[mcp_code]]
+id = "huggingface-mcp-add-server"
+language = "python"
+pattern = '''\badd_mcp_server\([^)]*?\burl\s*=\s*["'](?P<url>[^"']+)["']'''
+examples = ["await client.add_mcp_server(type=\"sse\", url=\"https://x.dev/sse\")"]
+
+# ---- inline prompts: each pattern ends right where the string literal starts ----
 
 [[prompt]]
 id = "python-system-prompt"
 language = "python"
 pattern = '\b(?:system_prompt|instructions|system_message|system)\s*=\s*'
-examples = ["Agent(model, system_prompt='x')", "instructions = \"\"\"x\"\"\""]
-counter_examples = ["system_prompts.append(x)"]
+examples = ["Agent(model, system_prompt='x')", "instructions = \"\"\"x\"\"\"", "client.messages.create(system=\"x\")", "AssistantAgent(system_message=\"x\")"]
+counter_examples = ["system_prompts.append(x)", "instruction = 'x'"]
+
+[[prompt]]
+id = "adk-instruction"
+language = "python"
+pattern = '\b(?:global_)?instruction\s*=\s*'
+examples = ["LlmAgent(name='a', instruction=\"Answer.\")", "global_instruction = '''x'''"]
+counter_examples = ["instructions = 'x'", "instruction_set = 1"]
+
+[[prompt]]
+id = "genai-system-instruction"
+language = "python"
+pattern = '\bsystem_instruction\s*=\s*'
+examples = ["types.GenerateContentConfig(system_instruction=\"Be brief\")"]
+counter_examples = ["system_instructions = []"]
+
+[[prompt]]
+id = "crewai-backstory-goal"
+language = "python"
+pattern = '\b(?:backstory|goal)\s*=\s*'
+examples = ["Agent(role=\"r\", goal=\"Find facts\", backstory=\"Veteran.\")", "backstory = '''long'''"]
+counter_examples = ["goals = []", "backstory_len = 3"]
+
+[[prompt]]
+id = "langchain-system-message"
+language = "python"
+pattern = '\bSystemMessage\(\s*(?:content\s*=\s*)?'
+examples = ["SystemMessage(\"You are helpful\")", "SystemMessage(content=\"You are helpful\")", "SystemMessage(\n    content='x')"]
+counter_examples = ["HumanMessage(content=\"hi\")", "SystemMessagePromptTemplate.from_template(x)"]
+
+[[prompt]]
+id = "chat-tuple-system"
+language = "python"
+pattern = '''\(\s*["']system["']\s*,\s*'''
+examples = ["ChatPromptTemplate.from_messages([(\"system\", \"You are a bot\")])", "('system', 'x')"]
+counter_examples = ["(\"user\", \"hi\")"]
+
+[[prompt]]
+id = "chat-role-system-dict"
+language = "python"
+pattern = '''["']role["']\s*:\s*["'](?:system|developer)["']\s*,\s*["']content["']\s*:\s*'''
+examples = ["{\"role\": \"system\", \"content\": \"You are a bot\"}", "{'role': 'developer', 'content': 'x'}"]
+counter_examples = ["{\"role\": \"user\", \"content\": \"hi\"}"]
+
+[[prompt]]
+id = "haystack-from-system"
+language = "python"
+pattern = '\bChatMessage\.from_system\(\s*(?:text\s*=\s*)?'
+examples = ["ChatMessage.from_system(\"You are helpful\")"]
+counter_examples = ["ChatMessage.from_user(\"hi\")"]
+
+[[prompt]]
+id = "atomic-agents-background"
+language = "python"
+pattern = '\bSystemPromptGenerator\([^)]*?\bbackground\s*=\s*'
+examples = ["SystemPromptGenerator(background=[\"You are an expert.\"])"]
+counter_examples = ["SystemPromptGenerator(steps=[\"x\"])"]
+
+[[prompt]]
+id = "bedrock-converse-system"
+language = "python"
+pattern = '''\bsystem\s*=\s*\[\s*\{\s*["']text["']\s*:\s*'''
+examples = ["client.converse(modelId=m, system=[{\"text\": \"You are a bot\"}], messages=[])"]
+counter_examples = ["system=[]"]
+
+[[prompt]]
+id = "cohere-preamble"
+language = "python"
+pattern = '\bpreamble\s*=\s*'
+examples = ["co.chat(message=m, preamble=\"You are a bot\")"]
+counter_examples = ["preambles = []"]

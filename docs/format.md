@@ -1,137 +1,98 @@
-# Formats: manifest v1 and lockfile v1
+# ai.lock format (version 1)
 
-`agent-lock` reads **manifests** (what your exporter prints) and writes a **lockfile**
-(`agent.lock.json`, committed to Git). Both are JSON. Machine-readable JSON Schemas:
-[`schemas/manifest.v1.schema.json`](../schemas/manifest.v1.schema.json) and
-[`schemas/lock.v1.schema.json`](../schemas/lock.v1.schema.json)
-(also printed by `agent-lock schema manifest|lock`). This page is the normative description.
+`ai.lock` is TOML. It is written by `agent-lock generate` and compared by `agent-lock verify`
+and `agent-lock diff`. Do not edit it by hand.
 
-## Manifest v1
+## Top level
 
-```json
-{
-  "manifest_version": 1,
-  "agents": [
-    {
-      "id": "soporte",
-      "model": {"provider": "openai", "id": "gpt-4o-2024-08-06", "mutable": false, "options": {"temperature": 0}},
-      "prompts": [{"id": "system", "path": "prompts/system.md"}],
-      "skills": [{"id": "triage", "path": "skills/triage"}],
-      "tools": [{"id": "crear_ticket", "description": "...", "input_schema": {"type": "object"}}],
-      "mcp": [{"id": "tickets", "transport": "streamable-http", "server": "https://mcp.example.com/tickets"}],
-      "guardrails": [{"id": "aprobacion_escrituras", "version": "v2", "config": {"requires_human": true}}],
-      "permissions": [{"id": "tickets.write", "source": "policy:support-writes"}],
-      "unresolved": {}
-    }
-  ]
-}
-```
+| Key | Meaning |
+|---|---|
+| `version` | Format version, `1`. A different value fails with exit code 2. |
+| `rules` | SHA-256 of the embedded detection rules. A new agent-lock with different rules makes `verify` report "Detection rules changed" (exit 1): regenerate to adopt them. |
+| `[[component]]` | Frameworks, provider SDKs, gateways, guardrail libraries and MCP SDKs. |
+| `[[model]]` | Model references. |
+| `[[guardrail]]` | Guardrails configured in code. |
+| `[[setting]]` | Inference parameters, endpoints, regions, API versions and headers written as literals. |
+| `[[env]]` | Environment variable **names** that reveal a provider. |
+| `[[tool]]` | Tools declared in code. |
+| `[[mcp]]` | MCP servers from config files and code. |
+| `[[prompt]]` | Prompts written inline in code (hash only). |
+| `[[file]]` | Instruction files, prompt files, skills, subagents, commands, MCP and agent configs (hash only). |
 
-General rules:
+Empty sections are omitted.
 
-- Unknown fields are rejected everywhere except inside MCP catalog snapshots,
-  free-form `options`/`config` objects and JSON Schemas.
-- Ids are non-empty strings without control characters. Agent ids are unique across all
-  manifests of one run; item ids are unique inside their component.
-- Relative paths (`path`, `catalog_path`) resolve against `--root` (default: the current
-  directory). Absolute paths and `..` segments are rejected. Paths are normalized before
-  being stored: `\` becomes `/`, and `.` segments, repeated and trailing slashes are dropped
-  (`./prompts//a.md` is stored as `prompts/a.md`).
-- **Absent is not empty.** A component that is missing from the agent is recorded as
-  unresolved with the reason `not provided by the exporter`. `[]` means "captured, and
-  there are none". To say why something cannot be captured, put it in
-  `unresolved: {"<component>": "<reason>"}` instead of giving the component.
-- Items of `prompts`, `skills`, `tools`, `guardrails` and `permissions` may carry
-  `"unresolved": "<reason>"` instead of evidence (e.g. a tool registered by a plugin at runtime).
-- Keys in `model.options` and in `config` objects (at any depth) that look like credentials
-  are rejected: `api_key`, `apikey`, `password`, `passwd`, `secret`, `token`, `access_token`,
-  `refresh_token`, `auth_token`, `bearer_token`, `client_secret`, `authorization`, `cookie`,
-  `private_key`, `headers`, `env`, and any key ending in `_` plus one of them
-  (compared lowercase, `-` read as `_`), including inside arrays. In an MCP `server`
-  reference, `user:pass@` in a URL, credential-like query parameters (`?api_key=`) and
-  command-line flags (`--token x`, `--api-key=x`) are rejected with the same key list.
-  This is a guard against accidents, not a secret scanner: values are not inspected.
+## Sections
 
-Components:
+**component**: `id` (rule id), `name`, `kind` (`framework`, `provider-sdk`, `gateway`,
+`guardrail`, `mcp`), `ecosystem` (`pypi`, `npm`), `provider` (provider SDKs),
+`resolved` (exact versions from lockfiles: `name==1.2.3` for PyPI, `name@1.2.3` for npm),
+`declared` (requirements from manifests), `manifests` (files that mention it),
+`used-in` (source files that import it). A component appears when its package is in a
+manifest or lockfile, or when the code imports it. Rules with `usage_required` (e.g. Bedrock
+through `boto3`) appear only when the code uses them.
 
-| Component | Fields | Evidence kept in the lock |
-|---|---|---|
-| `model` | `provider`, `id`, `mutable` (alias that can move, default `false`), `options` (explicit inference options) | The reference as given |
-| `prompts` | `id` + exactly one of `path`, `text`, `sha256`, `unresolved`; `template` (bool) | `sha256` of the exact bytes (UTF-8 for `text`); `path` if given. `text` is never stored |
-| `skills` | `id` + `path` or `sha256` (not both), optional `source`; or `unresolved` | Fingerprint and per-file digests (see below), `source` |
-| `tools` | `id`, `description`, `input_schema` (required unless `unresolved`), `output_schema` | Canonical schemas |
-| `mcp` | `id`, `transport`, `server`, optional `catalog` (inline) or `catalog_path` (file) | `connection` and, if given, the catalog snapshot |
-| `guardrails`, `permissions` | `id`, any of `version`, `source`, `config`, one of `path`/`text`/`sha256`; or `unresolved` | All given fields; content hashed |
+Manifests and lockfiles read: `pyproject.toml` (PEP 621, dependency groups, Poetry),
+`requirements*.txt`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `package.json`,
+`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` (v1 and Berry),
+`bun.lock`. `resolved` empty means no lockfile pins the package.
 
-Prompts: hash the template, never a prompt already filled with user data. Set
-`"template": true` for templates.
+**model**: `provider`, `id`, `status`, `version` (snapshot captured from the id),
+`via` (routing prefix such as `openai:` or `bedrock/`), `files`.
+`status` is `pinned` (dated snapshot or explicit version), `alias` (a name the provider can
+point to a different model) or `dynamic` (chosen at runtime, e.g. `model=os.environ["X"]`;
+then `provider` is `unknown` and `id` is `env:X`). Model ids are read only from string
+literals, never from comments.
 
-MCP catalog snapshots use the shape of an MCP `tools/list` result:
-`{"tools": [{"name", "title", "description", "inputSchema", "outputSchema", "annotations"}]}`.
-Other fields (`nextCursor`, `_meta`, ...) are ignored. Snake-case `input_schema`/`output_schema`
-are accepted too.
+**guardrail**: `id`, `name`, `identifier` and `version` when the code shows them (e.g. a
+Bedrock guardrail id and version), `files`.
 
-## Lockfile v1
+**setting**: `kind` (`parameter`, `endpoint`, `region`, `api-version`, `header`), `name`,
+`value`, `provider` (deduced from an endpoint host), `files`. Only literals are recorded, and
+only in files that import an AI library or contain a model id. URLs lose user info, query
+string and fragment.
 
-```json
-{
-  "agents": {
-    "<agent id>": {
-      "model": {"provider": "...", "id": "...", "mutable": true, "options": {}},
-      "prompts": [{"id": "...", "path": "...", "sha256": "...", "template": true}],
-      "skills": [{"id": "...", "source": "...", "path": "...", "sha256": "...", "files": {"SKILL.md": "<sha256>"}}],
-      "tools": [{"id": "...", "description": "...", "input_schema": {}, "output_schema": {}}],
-      "mcp": [{"id": "...", "connection": {"transport": "...", "server": "..."},
-               "catalog": {"tools": [{"id": "<name>", "title": "...", "description": "...",
-                                      "input_schema": {}, "output_schema": {}, "annotations": {}}]}}],
-      "guardrails": [{"id": "...", "version": "...", "source": "...", "config": {}, "path": "...", "sha256": "..."}],
-      "permissions": [ "same shape as guardrails" ],
-      "unresolved": {"<component>": "<reason>"}
-    }
-  },
-  "lock_version": 1
-}
-```
+**env**: `name`, `provider`, `files`. Names come from code (`os.environ`, `os.getenv`,
+`process.env`, `import.meta.env`, `Deno.env.get`), example env files (`.env.example`,
+`.env.sample`, `.env.template`, `.env.dist`), Docker Compose files and Dockerfiles.
+**Files named `.env` or `.env.<name>` that are not examples are never opened.**
 
-- Fields that are absent, `false` (`mutable`, `template`) or empty (`options`, `unresolved`)
-  are omitted. An item that is unresolved has only `id` and `unresolved`.
-- A component is either present (possibly `[]`) or listed in `unresolved`, never both.
-- An MCP entry without `catalog` means no snapshot was supplied.
-- Guardrails and permissions are always **declared** evidence.
+**tool**: `file`, `name`, `rule`, `params` (declaration order; `?` marks optional),
+`sha256` of the declaration. Python: decorator, signature and docstring (body excluded, so
+implementation changes do not churn the lock). TypeScript: description and `z.object` schema.
 
-### Canonical serialization
+**mcp**: `file`, `name`, `transport`, `command` (stdio; credential-like flag values and
+token-looking arguments replaced by `<redacted>`), `url` (sanitized), `package` and
+`version` when the command launches a package (`npx pkg@1.2.3`, `uvx pkg==1.0`,
+`docker run image:tag`), `env` (variable names only). Headers are never read.
 
-The same semantic input always produces the same bytes:
+**prompt**: `file`, `rule`, `sha256` of the literal, `template = true` when it interpolates
+values (the hash covers the template, never runtime text). The text is never stored.
 
-1. Object keys sorted by byte order, at every level (including inside schemas and configs).
-2. Two-space indentation, `": "` separator, one trailing newline (serde_json pretty printer).
-3. Collections whose order is meaningless are sorted by `id`: `skills`, `tools`, `mcp`,
-   `permissions`, MCP catalog tools, agents (object keys).
-4. Collections whose order is configuration keep the input order: `prompts`, `guardrails`.
-5. JSON Schemas: `required` and `type` arrays are sorted and deduplicated, except inside
-   data keywords (`default`, `const`, `enum`, `examples`, `example`). Nothing else
-   (e.g. `enum` order) is touched.
-6. Numbers in schemas, `options`, `config` and MCP annotations: a float with no fractional
-   part is written as an integer (`0.0` becomes `0`). Other numbers are kept as given.
-7. No timestamps, tool version, absolute paths, hostnames or environment data.
+**file**: `path`, `kind` (`mcp-config`, `skill`, `agent-instructions`, `subagent`,
+`command`, `prompt`, `agent-config`, `guardrail-config`), `sha256`. A skill is the directory
+that contains `SKILL.md`, fingerprinted as a whole.
 
-### Skill fingerprint
+## Determinism
 
-For a skill `path`:
+- Every list is sorted and deduplicated; keys are written in a fixed order.
+- Paths are relative to the scanned root and `/`-separated on every platform.
+- Text is hashed with line endings normalized (`\r\n` to `\n`), so Windows and Unix
+  checkouts produce the same lock.
+- No timestamps, absolute paths, user names or machine data.
+- Line numbers are not recorded: moving code does not change the lock.
 
-- A file is hashed alone and listed under its own file name.
-- A directory is walked recursively. Entries whose name starts with `.` (e.g. `.git`,
-  `.DS_Store`), `__pycache__` and `node_modules` are skipped, with their contents.
-- Other special files (FIFOs, sockets, devices) are an error: they are never read.
-- Symbolic links are **never followed**. A link is recorded as
-  `symlink:<sha256 of the link target text>`, so retargeting it is a change but its target's
-  content is not read (and cannot escape the root).
-- `files` maps `/`-separated paths relative to the skill path to the lowercase hex SHA-256
-  of each file's bytes.
-- `sha256` is the SHA-256 of the concatenation, in byte order of the keys, of
-  `<path> 0x00 <value> 0x0A` for every entry.
+## Skill fingerprint
 
-## Versioning
+All regular files under the skill directory, recursively, except entries whose name starts
+with `.`, `__pycache__` and `node_modules`. Symbolic links are not followed: a link is recorded
+as `symlink:<sha256 of its target text>`. Special files (FIFOs, sockets) are an error. Each
+file is hashed with normalized line endings; the fingerprint is the SHA-256 of
+`<relative path> 0x00 <file hash> 0x0A` for every entry in byte order of the paths.
 
-`manifest_version` and `lock_version` change only on incompatible changes. A newer
-`agent-lock` must keep reading older versions or fail with exit code 2 and a clear message.
+## What is scanned
+
+The root is walked respecting `.gitignore`, `.ignore` and git excludes. Always skipped:
+`.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, tool caches, `site-packages`,
+`target`, `.next`, `.nuxt`, `.turbo`, `.cache`. Source files: `.py`, `.pyi`, `.ipynb` (code
+cells), `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts` (not `.min.js` or
+`.d.ts`), up to 2 MiB each. Lockfiles up to 64 MiB.

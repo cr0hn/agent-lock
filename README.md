@@ -1,167 +1,126 @@
 # agent-lock
 
-A lockfile and CI check for the observable configuration of AI agents.
+`ai.lock` for your AI code: a lockfile of everything AI and agents in a Python or
+TypeScript project, checked in the build like `uv.lock` or `package-lock.json`.
 
-Your agents depend on more than packages: the model id and its options, system prompts,
-skills, tool schemas, MCP servers and their catalogs, declared permissions and guardrails.
-A change in any of them changes what the agent can do, and a normal pull request only
-shows edited lines. `agent-lock` records that configuration in `agent.lock.json`, fails CI
-when the code drifts from it, and shows each change from the point of view of the agent:
+`agent-lock` reads your repository (it never runs it) and records:
+
+- **Frameworks and provider SDKs** with the exact versions your lockfiles resolve
+  (Pydantic AI, LangChain, CrewAI, OpenAI Agents, Vercel AI SDK, Mastra... and the OpenAI,
+  Anthropic, Bedrock, Google, Mistral... SDKs).
+- **Models** per provider, and whether each one is **pinned** (a dated snapshot), an
+  **alias** the provider can repoint (`gpt-4o`, `claude-3-5-haiku-latest`), or **chosen at
+  runtime** (`model=os.environ["MODEL"]`).
+- **Guardrails** (Bedrock Guardrails id and version, OpenAI moderation, Agents SDK guardrails,
+  Guardrails AI, NeMo Guardrails...).
+- **Settings**: temperature, max tokens, reasoning effort, endpoints and regions, API
+  versions, beta headers; and the **names** of provider environment variables.
+- **Tools** with their parameters (required or optional), **MCP servers** with the package
+  version they launch, **inline prompts**, **prompt files**, **skills**, `AGENTS.md`,
+  `CLAUDE.md`, Cursor and Copilot rules (hashes only).
+
+Then `agent-lock verify` fails the build when the code no longer matches `ai.lock`, and shows
+what changed:
 
 ```text
-Agent: soporte
-  Tool: crear_ticket
-    input: `prioridad` changed from optional to required
-  Guardrail: aprobacion_escrituras
-    version: "v2" -> "v3"
-Notes:
-  Agent soporte, MCP tickets: no catalog snapshot supplied; the remote catalog was not verified in this run
+- model anthropic claude-3-5-haiku-latest  status=alias files=src/agents.py
++ model anthropic claude-3-5-haiku-20241022  status=pinned files=src/agents.py
+~ component pypi anthropic-sdk-python
+    resolved: -anthropic==0.42.0 +anthropic==0.43.0
+~ guardrail bedrock-guardrails gr-support
+    version: "2" -> "3"
+~ tool src/agents.py crear_ticket
+    `prioridad` changed from optional to required
 ```
 
-One Rust binary, any agent framework, any model provider. Python, TypeScript and
-JavaScript projects use the same JSON contract.
-
-> Working name. Other projects already use similar names; it may change before 1.0.
+One binary for macOS, Linux and Windows. No network, no account, no LLM.
 
 ## If you are an LLM, start here
 
-Read [`llms.txt`](llms.txt): what the tool does, the manifest contract, the commands and
-their exit codes, in one page.
-
-## What the check proves, and what it does not
-
-`agent-lock` pins and compares **the evidence your exporter supplies**. Nothing more.
-
-| The lock records | It does not prove |
-|---|---|
-| A model provider and identifier | Which weights serve that identifier. A mutable alias (`gpt-4o`, `latest`) can move; mark it `"mutable": true`. |
-| SHA-256 of prompt files, templates and skill files | That the prompt filled at runtime is safe, or anything about user data (never export filled prompts). |
-| Tool names, descriptions and JSON Schemas | How the tool behaves. |
-| An MCP connection, and a catalog snapshot **if you supply one** | How the live server behaves, or that it still serves that catalog. `verify` compares the snapshot; it never connects. |
-| Declared permissions and guardrails | The effective authorization in an external system. |
-| Components marked unresolved | Anything: dynamic parts (per-user flags, plugins) are verified only up to what was captured. |
-
-`audit` lists every entry as pinned by **content**, recorded by **reference**, or
-**unresolved**. It is a coverage report, not a vulnerability scan or a signature check.
+Read [`llms.txt`](llms.txt): commands, exit codes, the lock format and how to add rules, in one page.
 
 ## Install
 
-From source (Rust 1.88 or newer):
-
 ```sh
 cargo install --locked --git https://github.com/OWNER/agent-lock agent-lock
-# or, from a checkout:
+# or from a checkout
 cargo install --locked --path .
 ```
 
-## Quick start
+Windows: `cargo install` works the same. To build a Windows executable from macOS or Linux:
+`cargo xwin build --release --target x86_64-pc-windows-msvc` (needs
+[`cargo-xwin`](https://github.com/rust-cross/cargo-xwin)); the result is
+`target/x86_64-pc-windows-msvc/release/agent-lock.exe`.
 
-1. **Export.** Write a small script in your project that builds the agent configuration the
-   same way your application does and prints a manifest ([format](docs/format.md)). It must
-   not call the model, run tools, open network connections or read secrets. See the
-   [Python](examples/python-pydantic-ai) and [TypeScript](examples/typescript-ai-sdk) examples.
-2. **Generate** the lock and commit it:
-   ```sh
-   python export_manifest.py | agent-lock generate -m -
-   git add agent.lock.json
-   ```
-3. **Verify** in CI as a required check:
-   ```sh
-   python export_manifest.py | agent-lock verify -m -
-   ```
-4. **Change something on purpose**, look at the diff, regenerate, and commit the new lock
-   with the change. Reviewers read the lock diff in the pull request.
-   ```sh
-   python export_manifest.py | agent-lock diff -m -
-   python export_manifest.py | agent-lock generate -m -
-   ```
-
-## Commands
-
-| Command | What it does | Exit codes |
-|---|---|---|
-| `agent-lock generate -m FILE...` | Validates the manifests, then writes the lock atomically (temp file + rename, keeping the file's permissions). Leaves the file untouched if nothing changed. | 0 ok, 2 error |
-| `agent-lock verify -m FILE...` | Compares the manifests with the lock. **Never writes.** Prints the diff on mismatch. | 0 match, 1 differences, 2 invalid input/lock or missing required evidence |
-| `agent-lock diff -m FILE...` | Lock vs current manifests. | 0, 2 on error |
-| `agent-lock diff OLD NEW` | Two lockfiles (base branch vs pull request). Reads only the two files: no SDK, no manifests. | 0, 2 on error |
-| `agent-lock audit` | Coverage of the lock: content / reference / unresolved, per agent and item. | 0, 2 on error or missing required evidence |
-| `agent-lock schema manifest\|lock` | Prints the JSON Schema of a format. | 0 |
-
-Common options:
-
-- `-m, --manifest FILE` repeatable; `-` reads standard input. Agent ids must be unique across all of them.
-- `-l, --lock FILE` default `agent.lock.json`.
-- `--root DIR` base for relative paths in manifests (default: current directory).
-- `--format text|json` for `verify`, `diff` and `audit`.
-- `--require-complete COMPONENTS` for `verify` and `audit` (comma separated: `model`,
-  `prompts`, `skills`, `tools`, `mcp`, `guardrails`, `permissions`, `all`). Fails with exit 2
-  when a selected component has unresolved parts, the model is a mutable alias, a skill has
-  no fingerprint, or an MCP connection has no catalog snapshot.
-
-## In CI: two steps, two questions
-
-1. **`verify`: does the code match the committed lock?** If a pull request changes the agent
-   and regenerates the lock, `verify` passes. If someone changes a prompt, a tool or a shared
-   file and forgets the lock, it fails with exit 1.
-2. **`diff base.lock head.lock`: what does this pull request change?** This is the evidence a
-   reviewer approves, per agent, component and field.
-
-A ready-to-copy GitHub Actions workflow with both steps:
-[`docs/ci/agent-lock.yml`](docs/ci/agent-lock.yml).
-
-## MCP
-
-The lock separates the **connection** (transport and server reference, always recorded) from
-the **catalog snapshot** (tools, descriptions, schemas and annotations), which you supply as
-the JSON of an MCP `tools/list` result, inline or in a file. `verify` compares the snapshot you
-supply; it does not connect to the server. A connection without a snapshot is shown as a note
-in `verify` and `diff`, and as "connection only" in `audit`; `--require-complete mcp` turns it
-into a failure. A command to fetch the live catalog explicitly can be added later without
-changing the lock format.
-
-## Secrets
-
-The manifest has explicit fields only and rejects unknown ones, so headers, environment maps
-and SDK objects cannot be serialized by accident. Keys that look like credentials inside
-`options` and `config` are rejected, and so are credentials in MCP server references
-(URL userinfo, `?api_key=`, `--token`). These checks look at key names, not values: they stop
-accidents, they are not a secret scanner. Prompt `text`
-is hashed and never stored. The CLI never reads environment variables. Tests cover all of this.
-
-## Examples
-
-Both examples build the same `soporte` agent with a `crear_ticket` tool, export the manifest
-from the same configuration the agent is built from, and run offline without credentials.
-Each has a `demo.sh` that generates the lock, verifies it (exit 0), applies a change
-(`prioridad` becomes required, the guardrail goes from v2 to v3), verifies again (exit 1, with
-the diff), regenerates and verifies (exit 0).
-
-- [`examples/python-pydantic-ai`](examples/python-pydantic-ai): Pydantic AI; tool schemas read from the agent's toolset.
-- [`examples/typescript-ai-sdk`](examples/typescript-ai-sdk): Vercel AI SDK; tool schemas through the SDK's `asSchema`. Its README shows the same exporter in plain JavaScript.
-
-From a clean checkout:
+## Use
 
 ```sh
-cargo build
-(cd examples/python-pydantic-ai && uv sync --frozen && uv run --frozen pytest -q && ./demo.sh)
-(cd examples/typescript-ai-sdk && npm ci && npm test && ./demo.sh)
+agent-lock generate                 # scan the project, write ai.lock, commit it
+agent-lock verify                   # in the build: 0 = matches, 1 = changed, 2 = error
+agent-lock diff                     # ai.lock vs the project
+agent-lock diff old.lock new.lock   # two lockfiles, e.g. base branch vs pull request
+agent-lock audit                    # what is pinned, what is an alias, what is not captured
+agent-lock export -o bom.json       # CycloneDX 1.6 BOM
+agent-lock rules                    # what this build detects
 ```
 
-## Determinism
+Common options: `--root DIR` (project to scan, default `.`), `-l FILE` (lockfile, default
+`ai.lock` in the root), `--format text|json` (`verify`, `diff`, `audit`).
 
-The same semantic input produces the same bytes: sorted keys, no timestamps, no absolute
-paths, no machine data. Collections whose order is meaningless are sorted; prompt and
-guardrail order is preserved. Line endings are part of a file's hash: keep prompt and skill
-files with LF endings (`* text=auto eol=lf` in `.gitattributes`) if you develop on Windows.
-Details in [`docs/format.md`](docs/format.md).
+Policies for the build, with `--require` on `verify` and `audit` (exit 2 when they fail):
+
+| Policy | Fails when |
+|---|---|
+| `pinned-models` | a model is an alias or chosen at runtime |
+| `pinned-mcp` | an MCP server is launched from a package without a fixed version |
+| `resolved-versions` | a framework or SDK has no exact version in any lockfile |
+| `guardrails` | no guardrail is detected |
+
+## The workflow
+
+1. `agent-lock generate` and commit `ai.lock`.
+2. Add `agent-lock verify` to your build or pre-commit hook.
+3. When you change the AI side on purpose (a model, a prompt, a tool, a dependency),
+   `verify` fails and prints the change. Review it, run `agent-lock generate`, commit the new
+   `ai.lock` with the change. Reviewers see the `ai.lock` diff in the pull request, and
+   `agent-lock diff base.lock head.lock` explains it item by item.
+
+## What it proves, and what it does not
+
+`agent-lock` records what the code and lockfiles show.
+
+- A model id does not prove which weights the provider serves. An alias can change without
+  any change in your code: that is why `audit` and `--require pinned-models` exist.
+- A guardrail found in code does not prove it runs on every path, or what the remote
+  guardrail policy contains. Its id and version are what can be pinned.
+- An MCP server's package version is pinned; the tools a remote MCP URL serves are not.
+- Values chosen at runtime (environment variables, config files, user input) are recorded as
+  `dynamic`, not resolved.
+- Detection is by rules (regular expressions over the source, with comments removed). It can
+  miss unusual code and does not follow values across files. `agent-lock rules` shows the
+  coverage; `docs/rules.md` explains how to add rules.
+
+## Privacy and secrets
+
+- Files named `.env` or `.env.<name>` are never opened; only example env files
+  (`.env.example`...) are read, and only variable names are kept.
+- Prompt and instruction text is hashed, never stored.
+- URLs lose credentials and query strings; MCP headers are ignored; credential-like command
+  arguments are replaced by `<redacted>`.
+- The lock contains no absolute paths, timestamps or machine data.
+
+## Formats and rules
+
+- [`docs/format.md`](docs/format.md): every field of `ai.lock`, determinism, what is scanned.
+- [`docs/rules.md`](docs/rules.md): rule files and how to add one.
 
 ## Related work
 
-Microsoft APM pins dependencies and artifacts for coding assistants. `mcp-pin`, ToolPin and
-others pin or verify MCP catalogs, some at call time. AgentSpec has a lockfile for a resolved
-agent plan. AgentCapDiff compares agent capabilities in pull requests. `agent-lock` is narrower:
-a local CLI that takes the configuration your own application builds, stores it in one format
-for Python and JS/TS, and applies the same CI check regardless of model provider.
+surface.lock (Python, regex) locks models, prompts, tools and MCP; it does not cover SDK and
+framework versions, model parameters, endpoints or guardrails. Cisco AI BOM, Snyk AI-BOM and
+Trusera ai-bom produce inventories or risk reports rather than a lockfile checked in the
+build. mcp-pin and skill lockfiles pin one piece each. `agent-lock` combines them in one
+deterministic file with a build check, in a single Rust binary.
 
 ## Development
 
@@ -169,11 +128,9 @@ for Python and JS/TS, and applies the same CI check regardless of model provider
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-Code layout: `manifest` (input contract), `lock` (normalization, canonical bytes, atomic
-write), `hash` (SHA-256, skill fingerprint), `schema` (JSON Schema canonical form and diff),
-`diff` (semantic comparison), `audit` (coverage), `render` (terminal output), `main` (CLI).
-If you change a format type, regenerate the published schemas:
-`cargo run -q -- schema manifest > schemas/manifest.v1.schema.json` (same for `lock`).
+Layout: `rules` (rule loading and self-check), `lexer` (comments and literals), `packages`
+(manifests and lockfiles), `scan` (walks and applies rules), `lock` (format, atomic write),
+`diff`, `audit`, `cyclonedx`, `main` (CLI).
 
 ## License
 
