@@ -1,28 +1,413 @@
-# Model id literals. First matching rule wins, so specific routes (Bedrock ids) come before
-# generic provider families. `pattern` must match the whole literal; named groups:
-# `id` (stored id, default whole literal), `via` (routing prefix), `version` (snapshot).
-# `pinned` is tested on the id: match = pinned snapshot, no match = moving alias.
+# Model id literals. First matching rule wins, so specific routes (Bedrock ids, `azure/`, Vertex
+# `@date`) come before generic provider families, and the catch-all gateway rule comes last.
+# `pattern` must match the whole literal; named groups: `id` (stored id, default whole literal),
+# `via` (routing prefix), `version` (snapshot). `pinned` is tested on the id: match = pinned
+# snapshot, no match = moving alias. Rules match the SHAPE of an id, never a closed model list.
+# Every literal of the source is tested, so each rule must be strict enough to skip file paths,
+# URLs, package names and plain words.
+
+# --- AWS Bedrock -------------------------------------------------------------------------------
 
 [[model]]
 provider = "bedrock"
-pattern = '^(?:(?P<via>bedrock)/)?(?P<id>(?:(?:us|eu|apac|au|jp|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer)\.[a-z0-9][a-z0-9.]*-[a-z0-9.:-]*?(?:-(?P<version>v\d+(?::\d+)?))?)$'
-pinned = '-v\d+(?::\d+)?$'
-pinned_examples = ["anthropic.claude-3-5-sonnet-20240620-v1:0", "us.anthropic.claude-sonnet-4-20250514-v1:0"]
-alias_examples = ["amazon.nova-pro"]
-counter_examples = ["anthropic.com"]
+pattern = '^arn:aws(?:-[a-z]+)*:bedrock:[a-z0-9-]{1,20}:(?:\d{12})?:(?:foundation-model|inference-profile)/(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9.:-]*?(?:-(?P<version>v\d+(?::\d+)?))?)$'
+pinned = '-v\d+(?::\d+)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
+pinned_examples = [
+  "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-sonnet-20240620-v1:0",
+  "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-20250514-v1:0",
+  "arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/amazon.nova-pro-v1:0",
+]
+counter_examples = [
+  "arn:aws:s3:::my-bucket",
+  "arn:aws:bedrock:us-east-1:123456789012:guardrail/abc123def456",
+  "arn:aws:iam::123456789012:role/bedrock-access",
+]
 
 [[model]]
+provider = "bedrock"
+pattern = '^(?:(?P<via>bedrock)/)?(?P<id>(?:(?:us|eu|apac|au|jp|ca|us-gov|global)\.)?(?:anthropic|amazon|meta|mistral|cohere|ai21|deepseek|qwen|openai|writer|stability|twelvelabs|moonshot|minimax)\.[a-z0-9][a-z0-9.]*-[a-z0-9.:-]*?(?:-(?P<version>v\d+(?::\d+)?))?)$'
+pinned = '-v\d+(?::\d+)?$|(?:^|\.)anthropic\.claude-[a-z]+-(?:4-(?:[6-9]|1\d)|[5-9](?:-\d+)?)$'
+pinned_examples = [
+  "anthropic.claude-3-5-sonnet-20240620-v1:0",
+  "us.anthropic.claude-sonnet-4-20250514-v1:0",
+  "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "global.anthropic.claude-opus-5-5",
+  "anthropic.claude-sonnet-4-6",
+  "amazon.nova-pro-v1:0",
+  "apac.amazon.nova-lite-v1:0",
+  "meta.llama3-1-70b-instruct-v1:0",
+  "cohere.embed-english-v3",
+  "bedrock/anthropic.claude-3-haiku-20240307-v1:0",
+]
+alias_examples = ["amazon.nova-pro", "anthropic.claude-sonnet-4-5"]
+counter_examples = ["anthropic.com", "amazon.com", "meta.json", "openai.com"]
+
+# --- Azure (only with the LiteLLM-style `azure/` prefix: deployment names are arbitrary) --------
+
+[[model]]
+provider = "azure"
+pattern = '^(?P<via>azure)/(?P<id>[A-Za-z0-9._-]*(?:gpt|embedding|dall-e|whisper)[A-Za-z0-9._-]*)$'
+pinned = '-\d{4}-\d{2}-\d{2}$'
+pinned_examples = ["azure/gpt-4o-2024-08-06"]
+alias_examples = ["azure/gpt-4o", "azure/my-gpt4o-prod", "azure/text-embedding-3-small"]
+counter_examples = ["azure/pipelines.yml", "azure/azure-sdk-for-python", "azure"]
+
+# --- Anthropic -----------------------------------------------------------------------------------
+
+# Vertex AI: `claude-...@YYYYMMDD` (the id is the Anthropic id, served by Google).
+[[model]]
 provider = "anthropic"
-pattern = '^(?:(?P<via>anthropic)[:/])?(?P<id>claude-[a-z0-9.-]*\d[a-z0-9.-]*?(?:-(?P<version>\d{8}))?)$'
-pinned = '-\d{8}$'
-pinned_examples = ["claude-3-5-sonnet-20241022", "anthropic:claude-sonnet-4-20250514"]
-alias_examples = ["claude-3-5-sonnet-latest", "claude-sonnet-4-5"]
-counter_examples = ["claude", "claude-code"]
+pattern = '^(?:(?P<via>vertex_ai|vertexai|vertex)[:/])?(?P<id>claude-(?:[a-z]+-\d+(?:[-.]\d{1,2})?|\d+(?:[-.]\d+)?-[a-z]+)@(?P<version>\d{8}|latest))$'
+pinned = '@\d{8}$'
+pinned_examples = ["claude-3-5-sonnet@20240620", "claude-sonnet-4@20250514", "vertex_ai/claude-haiku-4-5@20251001"]
+alias_examples = ["claude-3-5-sonnet@latest"]
+counter_examples = ["claude@2024", "user@20240101"]
+
+# Dateless ids from 4.6 on are the pinned snapshot; before 4.6 a dateless id or `-latest` is an alias.
+[[model]]
+provider = "anthropic"
+pattern = '^(?:(?P<via>anthropic|openrouter/anthropic)[:/])?(?P<id>claude-(?:[a-z]+-\d+(?:[-.]\d{1,2})?|\d+(?:[-.]\d+)?-[a-z]+|2(?:\.[01])?|instant-1(?:\.\d)?)(?:-(?P<version>\d{8}))?(?:-latest)?)$'
+pinned = '-\d{8}$|^claude-[a-z]+-(?:4[-.](?:[6-9]|1\d)|[5-9](?:[-.]\d+)?)$'
+pinned_examples = [
+  "claude-3-5-sonnet-20241022",
+  "claude-sonnet-4-5-20250929",
+  "anthropic:claude-sonnet-4-20250514",
+  "claude-sonnet-4-6",
+  "claude-opus-5-5",
+  "claude-fable-5-2",
+  "claude-sonnet-5",
+]
+alias_examples = [
+  "claude-3-5-sonnet-latest",
+  "claude-3-5-haiku-latest",
+  "claude-sonnet-4-5",
+  "claude-haiku-4-5",
+  "claude-opus-4-0",
+  "claude-2.1",
+  "claude-instant-1.2",
+  "anthropic/claude-3-opus-20240229-latest",
+  "openrouter/anthropic/claude-3.5-sonnet",
+]
+counter_examples = [
+  "claude",
+  "claude-code",
+  "claude-desktop",
+  "claude-agent-sdk",
+  "anthropic",
+  "@anthropic-ai/sdk",
+  "claude.md",
+  "CLAUDE.md",
+]
+
+# --- OpenAI --------------------------------------------------------------------------------------
+
+# Fine-tunes: `ft:<base>:<org>:<suffix>:<id>` are immutable.
+[[model]]
+provider = "openai"
+pattern = '^(?:(?P<via>openai)[:/])?(?P<id>ft:[a-z0-9.-]+:[A-Za-z0-9_-]*:[A-Za-z0-9_-]*:[A-Za-z0-9]+(?::ckpt-step-\d+)?)$'
+pinned = '^ft:'
+pinned_examples = [
+  "ft:gpt-4o-mini-2024-07-18:acme:support-bot:AbC123xy",
+  "ft:gpt-3.5-turbo-0125:personal::8abcDEF1",
+]
+counter_examples = ["ft:", "ft:something", "ft:gpt-4o"]
+
+# `o3` alone is too common a token: a bare o-series id needs the `openai:` / `openai/` prefix.
+[[model]]
+provider = "openai"
+pattern = '^(?P<via>openai|openrouter/openai)[:/](?P<id>o[1-9])$'
+alias_examples = ["openai:o3", "openai/o1", "openrouter/openai/o4"]
+counter_examples = ["o1", "o3", "o1x", "o3-button", "openai:o", "openai/openai-python"]
 
 [[model]]
 provider = "openai"
-pattern = '^(?:(?P<via>openai|azure)[:/])?(?P<id>(?:gpt-[0-9][a-z0-9.-]*|o[1-9](?:-[a-z0-9-]+)?|chatgpt-[a-z0-9.-]+|text-embedding-[a-z0-9-]+)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
+pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>o[1-9]-(?P<version>\d{4}-\d{2}-\d{2}))$'
 pinned = '-\d{4}-\d{2}-\d{2}$'
-pinned_examples = ["gpt-4o-2024-08-06", "openai:gpt-4o-mini-2024-07-18"]
-alias_examples = ["gpt-4o", "o3-mini", "text-embedding-3-small"]
-counter_examples = ["gpt", "o1x"]
+pinned_examples = ["o1-2024-12-17", "openai:o3-2025-04-16"]
+
+[[model]]
+provider = "openai"
+pattern = '^(?:(?P<via>openai|openrouter/openai)[:/])?(?P<id>(?:gpt-[0-9][a-z0-9.-]*?|gpt-(?:image|realtime|live|transcribe|audio|oss)[a-z0-9.-]*?|o[1-9]-(?:mini|pro|preview|deep-research)[a-z0-9-]*?|chatgpt-[a-z0-9.-]+?|text-embedding-(?:3-(?:small|large)|ada-\d+)|(?:omni|text)-moderation-[a-z0-9-]+?|dall-e-[23]|whisper-1|tts-1(?:-hd)?|codex-mini-latest|computer-use-preview)(?:-(?P<version>\d{4}-\d{2}-\d{2}))?)$'
+pinned = '-\d{4}-\d{2}-\d{2}$|-\d{4}(?:-preview)?$'
+pinned_examples = [
+  "gpt-4o-2024-08-06",
+  "openai:gpt-4o-mini-2024-07-18",
+  "gpt-4-0613",
+  "gpt-3.5-turbo-0125",
+  "gpt-4-1106-preview",
+  "gpt-4.1-nano-2025-04-14",
+  "o3-mini-2025-01-31",
+  "o1-preview-2024-09-12",
+  "omni-moderation-2024-09-26",
+  "gpt-4o-realtime-preview-2024-12-17",
+]
+alias_examples = [
+  "gpt-4o",
+  "gpt-4o-mini",
+  "gpt-4.1",
+  "gpt-5",
+  "gpt-6.2-astra",
+  "gpt-5-chat-latest",
+  "chatgpt-4o-latest",
+  "o3-mini",
+  "o4-mini",
+  "o1-pro",
+  "text-embedding-3-small",
+  "text-embedding-ada-002",
+  "omni-moderation-latest",
+  "gpt-image-1",
+  "gpt-oss-120b",
+  "whisper-1",
+  "dall-e-3",
+  "openai/gpt-4o",
+  "openai/gpt-oss-20b",
+  "openrouter/openai/gpt-4o-mini",
+]
+counter_examples = [
+  "gpt",
+  "gpt-",
+  "gpt-engineer",
+  "o1",
+  "o3",
+  "o4-button",
+  "text-embedding",
+  "openai",
+  "@ai-sdk/openai",
+  "openai/openai-python",
+  "api.openai.com",
+  "https://api.openai.com/v1",
+]
+
+# --- Google (Gemini API and Vertex) --------------------------------------------------------------
+
+[[model]]
+provider = "google"
+pattern = '^(?:(?P<via>gemini|vertex_ai|vertexai|googleai|google_genai|google_vertexai|google|openrouter/google)[:/])?(?:models/)?(?P<id>(?:gemini-(?:[a-z0-9.-]*\d[a-z0-9.-]*?|(?:pro|flash|ultra|nano)(?:-[a-z0-9.-]+?)?)|text-embedding-\d{3}|text-multilingual-embedding-\d{3}|embedding-001)(?:-(?P<version>\d{3}))?)$'
+pinned = '-\d{3}$'
+pinned_examples = [
+  "gemini-1.5-pro-001",
+  "gemini-2.0-flash-001",
+  "gemini-embedding-001",
+  "models/gemini-1.5-flash-002",
+  "text-embedding-004",
+  "text-multilingual-embedding-002",
+  "vertex_ai/gemini-2.0-flash-lite-001",
+]
+alias_examples = [
+  "gemini-2.5-flash",
+  "gemini-3.6-flash",
+  "gemini-4-hydrogen",
+  "gemini-pro",
+  "gemini-flash-latest",
+  "gemini-pro-latest",
+  "gemini-2.5-flash-preview-09-2025",
+  "gemini-2.5-pro-preview-05-06",
+  "gemini-exp-1206",
+  "gemini-embedding-2",
+  "models/gemini-pro-vision",
+  "gemini/gemini-1.5-pro",
+  "googleai/gemini-2.5-flash",
+  "google/gemini-2.5-pro",
+  "openrouter/google/gemini-2.5-flash",
+]
+counter_examples = [
+  "gemini",
+  "gemini-cli",
+  "gemini-extension",
+  "models/",
+  "models/user",
+  "text-embedding-3",
+  "google",
+  "@google/genai",
+  "google-generativeai",
+]
+
+# --- Groq-hosted ids -----------------------------------------------------------------------------
+
+[[model]]
+provider = "groq"
+pattern = '^(?P<via>groq)/(?P<id>[a-z0-9][a-z0-9._/-]*[-0-9][a-z0-9._/-]*)$'
+pinned = '-\d{4,5}$'
+pinned_examples = ["groq/llama3-8b-8192", "groq/mixtral-8x7b-32768"]
+alias_examples = ["groq/llama-3.3-70b-versatile", "groq/meta-llama/llama-4-scout-17b-16e-instruct"]
+counter_examples = ["groq", "groq/", "@groq/sdk"]
+
+# Bare Groq ids: a family stem plus a Groq tier word or the context window.
+[[model]]
+provider = "groq"
+pattern = '^(?P<id>(?:llama|mixtral|gemma)[a-z0-9.]*(?:-[a-z0-9.]+)*-(?:versatile|instant|specdec|it|\d{4,5}))$'
+pinned = '-\d{4,5}$'
+pinned_examples = ["llama3-8b-8192", "mixtral-8x7b-32768", "gemma-7b-8192"]
+alias_examples = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gemma2-9b-it", "llama-3.3-70b-specdec"]
+counter_examples = ["llama-cpp-python", "llama-index-core", "gemma-it-notes", "mixtral"]
+
+# --- Mistral -------------------------------------------------------------------------------------
+
+[[model]]
+provider = "mistral"
+pattern = '^(?:(?P<via>mistral|mistralai|openrouter/mistralai)[:/])?(?P<id>(?:open-)?(?:mistral|mixtral|codestral|pixtral|ministral|devstral|magistral|voxtral)-(?:tiny|small|medium|large|embed|nemo|ocr|moderation|saba|latest|\d)[a-z0-9.-]*)$'
+pinned = '-\d{4}$|-\d{4}-\d{2}-\d{2}$|-v\d+(?:\.\d+)*$'
+pinned_examples = ["mistral-large-2411", "mistral-small-2503", "mistralai/mistral-7b-instruct-v0.3", "pixtral-large-2411"]
+alias_examples = [
+  "mistral-large-latest",
+  "mistral-small-latest",
+  "codestral-latest",
+  "ministral-8b-latest",
+  "mistral-embed",
+  "open-mixtral-8x7b",
+  "open-mistral-nemo",
+  "mistral:mistral-medium-latest",
+]
+counter_examples = ["mistral", "mistral-common", "mistral-inference", "mistralai", "mistral-client"]
+
+# --- Cohere --------------------------------------------------------------------------------------
+
+[[model]]
+provider = "cohere"
+pattern = '^(?:(?P<via>cohere)[:/])?(?P<id>command-(?:r(?:7b)?|a|light|nightly)(?:-[a-z0-9-]+)?|embed-(?:(?:english|multilingual)-(?:light-)?)?v\d(?:\.\d)?|rerank-(?:(?:english|multilingual)-)?v\d(?:\.\d)?)$'
+pinned = '-\d{2}-\d{4}$|^(?:embed|rerank)-'
+pinned_examples = [
+  "command-r-08-2024",
+  "command-r-plus-08-2024",
+  "command-a-03-2025",
+  "command-r7b-12-2024",
+  "embed-english-v3.0",
+  "embed-multilingual-light-v3.0",
+  "embed-v4.0",
+  "rerank-v3.5",
+  "rerank-english-v3.0",
+  "cohere/embed-v4.0",
+]
+alias_examples = ["command-r", "command-r-plus", "command-a", "command-light", "command-nightly", "cohere/command-r-plus"]
+counter_examples = ["command-line", "command-palette", "command-a11y", "command", "embed", "embed-code", "rerank"]
+
+# --- Voyage --------------------------------------------------------------------------------------
+
+[[model]]
+provider = "voyage"
+pattern = '^(?:(?P<via>voyage)[:/])?(?P<id>voyage-(?:[a-z]+-)*\d(?:\.\d)?(?:-[a-z]+)*|rerank-\d(?:\.\d)?(?:-lite)?)$'
+pinned = '\d'
+pinned_examples = [
+  "voyage-3",
+  "voyage-3.5-lite",
+  "voyage-code-3",
+  "voyage-multimodal-3",
+  "voyage-large-2-instruct",
+  "rerank-2",
+  "rerank-2.5-lite",
+  "voyage/voyage-3-large",
+]
+counter_examples = ["voyage", "voyage-sdk", "voyageai", "rerank"]
+
+# --- Meta Llama (not Hugging Face repos, not Ollama tags, not Bedrock) -----------------------------
+
+[[model]]
+provider = "meta"
+pattern = '^(?:(?P<via>meta|meta-llama|openrouter/meta-llama)[:/])?(?P<id>(?:meta-)?llama-?[0-9][a-z0-9.-]*)$'
+pinned = '\d'
+pinned_examples = ["llama-3.1-70b-instruct", "meta-llama-3-8b-instruct", "meta/llama-3.1-405b-instruct", "meta-llama/llama-3.3-70b-instruct", "llama3"]
+counter_examples = ["llama", "llama-cpp-python", "llama_index", "llama-index-core", "llama.png"]
+
+# --- DeepSeek ------------------------------------------------------------------------------------
+
+[[model]]
+provider = "deepseek"
+pattern = '^(?:(?P<via>deepseek|deepseek-ai|openrouter/deepseek)[:/])?(?P<id>deepseek-(?:chat|reasoner|coder|r[0-9]|v[0-9])[a-z0-9.-]*)$'
+pinned = '-\d{4}$'
+pinned_examples = ["deepseek-r1-0528"]
+alias_examples = ["deepseek-chat", "deepseek-reasoner", "deepseek-coder", "deepseek/deepseek-reasoner", "deepseek-v3.1"]
+counter_examples = ["deepseek", "deepseek-ai", "deepseek-sdk"]
+
+# --- xAI -----------------------------------------------------------------------------------------
+
+[[model]]
+provider = "xai"
+pattern = '^(?:(?P<via>xai|x-ai|openrouter/x-ai)[:/])?(?P<id>grok-(?:[0-9][a-z0-9.-]*|beta|vision-beta|code-fast-[0-9]+))$'
+pinned = '-\d{4}$'
+pinned_examples = ["grok-2-1212", "grok-4-0709"]
+alias_examples = ["grok-3", "grok-3-mini", "grok-4-fast", "grok-2-latest", "grok-beta", "grok-code-fast-1", "xai/grok-4", "x-ai/grok-4"]
+counter_examples = ["grok", "grok-pattern", "grok-parser", "xai"]
+
+# --- Qwen (DashScope and gateways; Hugging Face `Qwen/...` is below) ------------------------------
+
+[[model]]
+provider = "qwen"
+pattern = '^(?:(?P<via>qwen|dashscope|openrouter/qwen)[:/])?(?P<id>qwen[0-9]*(?:\.[0-9])?-(?:max|plus|turbo|flash|long|coder|omni|vl-max|vl-plus|[0-9])[a-z0-9.-]*)$'
+pinned = '-\d{4}-\d{2}-\d{2}$|-\d{4}$'
+pinned_examples = ["qwen-max-2025-01-25", "qwen-plus-0125"]
+alias_examples = ["qwen-max", "qwen-plus", "qwen-turbo", "qwen-max-latest", "qwen3-max", "qwen2.5-72b-instruct", "qwen/qwen-2.5-72b-instruct", "dashscope/qwen-plus"]
+counter_examples = ["qwen", "qwen-agent", "qwen-vl-utils", "qwen-code-cli"]
+
+# --- Ollama: `family[-variant]:tag`, only with a known family before the colon ----------------------
+
+[[model]]
+provider = "ollama"
+pattern = '^(?:(?P<via>ollama)[:/])?(?P<id>(?:llama|mistral|mixtral|qwen|gemma|phi|deepseek|codellama|llava|smollm|granite|starcoder|tinyllama|dolphin|nous-hermes|gpt-oss)[a-z0-9._-]*:(?P<version>latest|[0-9]+(?:\.[0-9]+)?[bm](?:-[A-Za-z0-9._-]+)?|[A-Za-z0-9._-]*(?:instruct|chat|text|fp16|code|vision|[qQ][0-9])[A-Za-z0-9._-]*))$'
+pinned = ':[0-9]|:[A-Za-z0-9._-]*(?:instruct|chat|text|fp16|code|vision|[qQ][0-9])'
+pinned_examples = [
+  "llama3.1:8b",
+  "llama3.2:3b",
+  "qwen2.5-coder:7b",
+  "deepseek-r1:14b",
+  "gemma3:27b",
+  "mistral:7b-instruct-q4_K_M",
+  "mistral:instruct",
+  "gpt-oss:20b",
+  "ollama/llama3.2:3b",
+  "ollama:phi4:14b",
+]
+alias_examples = ["llama3:latest", "mistral:latest", "ollama/qwen2.5:latest"]
+counter_examples = [
+  "llama.cpp:8080",
+  "localhost:11434",
+  "ollama/ollama:latest",
+  "phi:3",
+  "mistral:7",
+  "12:30",
+  "python:3.12-slim",
+]
+
+# --- Hugging Face repos: ONLY well-known orgs, and the repo name needs a dash or a digit -----------
+
+[[model]]
+provider = "huggingface"
+pattern = '^(?:(?P<via>huggingface|hf)[:/])?(?P<id>(?:meta-llama|mistralai|Qwen|google|microsoft|deepseek-ai|sentence-transformers|BAAI|intfloat)/[A-Za-z0-9._]*[-0-9][A-Za-z0-9._-]*(?:@(?P<version>[0-9a-f]{40}))?)$'
+pinned = '@[0-9a-f]{40}$'
+pinned_examples = ["meta-llama/Llama-3.1-8B-Instruct@0e9e39f249a16976918f6564b8830bc894c89659"]
+alias_examples = [
+  "meta-llama/Llama-3.1-8B-Instruct",
+  "mistralai/Mistral-7B-Instruct-v0.3",
+  "Qwen/Qwen2.5-72B-Instruct",
+  "google/gemma-3-27b-it",
+  "microsoft/Phi-3-mini-4k-instruct",
+  "deepseek-ai/DeepSeek-R1",
+  "sentence-transformers/all-MiniLM-L6-v2",
+  "BAAI/bge-large-en-v1.5",
+  "intfloat/e5-large-v2",
+  "huggingface/meta-llama/Llama-3.1-8B-Instruct",
+]
+counter_examples = [
+  "google/protobuf",
+  "microsoft/playwright",
+  "microsoft/vscode",
+  "google/cloud",
+  "src/models/bert-base",
+  "openai/whisper",
+  "huggingface/transformers",
+  "BAAI",
+  "meta-llama",
+]
+
+# --- Gateways (LiteLLM / OpenRouter): `provider/model` for providers not matched above ------------
+
+[[model]]
+provider = "gateway"
+pattern = '^(?P<via>openrouter|together_ai|fireworks_ai|perplexity|deepinfra|nvidia_nim|cerebras|sambanova|anyscale|vertex_ai|sagemaker|watsonx|hosted_vllm|lm_studio|openai_like|litellm_proxy)/(?P<id>[A-Za-z0-9][A-Za-z0-9._:/-]*[-0-9][A-Za-z0-9._:/-]*)$'
+alias_examples = [
+  "openrouter/nousresearch/hermes-3-llama-3.1-405b",
+  "together_ai/mistralai/Mixtral-8x7B-Instruct-v0.1",
+  "perplexity/sonar-pro",
+  "vertex_ai/meta/llama3-405b-instruct-maas",
+  "fireworks_ai/accounts/fireworks/models/llama-v3p1-8b-instruct",
+]
+counter_examples = ["perplexity/blog", "openrouter/api", "openrouter", "vertex_ai/", "cerebras/cloud", "src/vertex_ai.py"]

@@ -1,11 +1,228 @@
 # Guardrail libraries (as [[package]] with kind = "guardrail") and guardrail usage in code
 # ([[guardrail]]). Named groups `identifier` and `version` are recorded in ai.lock.
+# Patterns run on comment-free source with string literals intact. A call that carries both an
+# identifier and a version must be matched by ONE pattern with an optional version group, or the
+# same call would be recorded twice (once with, once without version).
+# Limits: only the first item of a guardrail list is recorded as identifier; Bedrock keys are read
+# in the order identifier then version (the common one).
 
 [[guardrail]]
 id = "bedrock-guardrails"
 name = "Amazon Bedrock Guardrails"
 language = "any"
 patterns = [
-  '''["']?guardrail(?:Identifier|_identifier|_id|Id)["']?\s*[:=]\s*["'](?P<identifier>[^"']+)["'][\s\S]{0,200}?["']?guardrail(?:Version|_version)["']?\s*[:=]\s*["'](?P<version>[^"']+)["']''',
+  # guardrailIdentifier / guardrailVersion (boto3 kwargs, Converse guardrailConfig, TS objects,
+  # LangChain guardrails={...}) and Strands guardrail_id / guardrail_version. Values may be
+  # literals (recorded) or expressions such as os.environ[...] (usage recorded, value unknown).
+  '''["']?guardrail(?:Identifier|_identifier|_id|Id)["']?\s*[:=]\s*(?:["'](?P<identifier>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?)(?:[\s\S]{0,200}?["']?guardrail(?:Version|_version)["']?\s*[:=]\s*(?:["'](?P<version>[^"'\s]+)["']|[A-Za-z_$][\w$.]*(?:\[[^\]]*\])?))?''',
+  # InvokeModel headers.
+  '''X-Amzn-Bedrock-GuardrailIdentifier["']\s*[:,=]\s*["'](?P<identifier>[^"'\s]+)["']''',
+  # LangChain with the config held in a variable (a dict literal is read by the pattern above).
+  '''\bChatBedrock(?:Converse)?\s*\((?:[^()]|\([^()]*\)){0,300}?\bguardrails?(?:_config)?\s*=\s*[A-Za-z_][\w.]*''',
 ]
-examples = ["guardrailConfig={'guardrailIdentifier': 'gr-123', 'guardrailVersion': '2'}"]
+examples = [
+  "guardrailConfig={'guardrailIdentifier': 'gr-123', 'guardrailVersion': '2'}",
+  'BedrockModel(guardrail_id="abc123def456", guardrail_version="DRAFT")',
+  "guardrailConfig: { guardrailIdentifier: process.env.GR_ID, guardrailVersion: '1' }",
+  "client.apply_guardrail(guardrailIdentifier=GUARDRAIL_ID, guardrailVersion=os.environ['GR_VERSION'], source='INPUT')",
+  '{"X-Amzn-Bedrock-GuardrailIdentifier": "abc123def456", "X-Amzn-Bedrock-GuardrailVersion": "1"}',
+  "llm = ChatBedrock(model_id=MODEL, guardrails=guardrail_cfg)",
+]
+counter_examples = [
+  "guardrail = None",
+  "guardrails_enabled = True",
+  "boto3.client('bedrock-runtime')",
+  "ChatBedrock(model_id=MODEL)",
+  "guardrail_id == 'x'",
+]
+
+[[guardrail]]
+id = "openai-moderation"
+name = "OpenAI Moderation"
+language = "any"
+patterns = [
+  # moderations.create(...) with the model, when it is a literal, as identifier.
+  '''\.moderations\.create\s*\((?:(?:[^()]|\([^()]*\)){0,300}?\bmodel["']?\s*[:=]\s*["'](?P<identifier>[^"']+)["'])?''',
+  '''/v1/moderations\b''',
+  '''\bOpenAIModerationChain\b''',
+]
+examples = [
+  'client.moderations.create(model="omni-moderation-latest", input=text)',
+  'await openai.moderations.create({ model: "omni-moderation-2024-09-26", input })',
+  "client.moderations.create(input=user_text.strip())",
+  'requests.post("https://api.openai.com/v1/moderations", json=body)',
+  "chain = OpenAIModerationChain()",
+]
+counter_examples = ["moderations = []", "client.chat.completions.create(model='gpt-4o')", "moderation_level = 3"]
+
+[[guardrail]]
+id = "openai-agents-guardrails"
+name = "OpenAI Agents SDK guardrails"
+language = "python"
+patterns = [
+  # @input_guardrail / @output_guardrail on a function: identifier = the function name.
+  '''@(?:tool_)?(?:input|output)_guardrail\b(?:\([^)]*\))?\s*(?:async\s+)?def\s+(?P<identifier>\w+)''',
+  # Agent(input_guardrails=[check_math, ...]): identifier = first listed guardrail.
+  '''\b(?:input|output)_guardrails\s*=\s*\[?\s*(?P<identifier>[A-Za-z_]\w*)?''',
+  '''\b(?:Input|Output)Guardrail\s*\(''',
+]
+examples = [
+  "@input_guardrail\nasync def math_guardrail(ctx, agent, input):",
+  "@output_guardrail(name='pii')\ndef pii_check(ctx, agent, output):",
+  "agent = Agent(name='a', input_guardrails=[math_guardrail])",
+  "Agent(output_guardrails=[])",
+  "g = InputGuardrail(guardrail_function=check)",
+]
+counter_examples = ["input_guardrails_enabled = True", "def input_guardrail_helper(): pass", "guardrail = 1"]
+
+[[guardrail]]
+id = "openai-agents-guardrails"
+name = "OpenAI Agents SDK guardrails"
+language = "typescript"
+patterns = [
+  # new Agent({ inputGuardrails: [mathGuardrail] }): identifier = first listed guardrail.
+  '''\b(?:input|output)Guardrails\s*:\s*\[?\s*(?P<identifier>[A-Za-z_$][\w$]*)?''',
+  '''\b(?:Input|Output)Guardrail\b\s*=''',
+]
+examples = [
+  "new Agent({ name: 'a', inputGuardrails: [mathGuardrail] })",
+  "outputGuardrails: [{ name: 'pii', execute: run }]",
+  "const g: InputGuardrail = { name: 'x', execute }",
+]
+counter_examples = ["const inputGuardrailsEnabled = true", "guardrails: []"]
+
+[[guardrail]]
+id = "google-safety-settings"
+name = "Google safety settings"
+language = "any"
+patterns = [
+  '''\b(?:safety_settings|safetySettings)\s*(?::|=[^=]|[,}])''',
+  '''\bSafetySetting\s*\(''',
+]
+examples = [
+  "model.generate_content(prompt, safety_settings=[{'category': HarmCategory.HARM_CATEGORY_HARASSMENT, 'threshold': HarmBlockThreshold.BLOCK_NONE}])",
+  "const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash', safetySettings })",
+  "safetySettings: [{ category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH }]",
+  "types.SafetySetting(category='HARM_CATEGORY_DANGEROUS_CONTENT', threshold='BLOCK_NONE')",
+]
+counter_examples = ["safety_settings_page = 'x'", "if safety_settings == None: pass", "safety = 1"]
+
+[[guardrail]]
+id = "azure-content-safety"
+name = "Azure AI Content Safety"
+language = "any"
+patterns = [
+  # ContentSafetyClient(...) with an explicit api_version (Python) recorded as version.
+  '''\bContentSafetyClient\s*\((?:(?:[^()]|\([^()]*\)){0,300}?\bapi_version\s*=\s*["'](?P<version>[^"']+)["'])?''',
+  # REST: text:analyze / text:shieldPrompt / text:detectGroundedness with api-version.
+  '''/contentsafety/text:(?:analyze|shieldPrompt|detectGroundedness)(?:\?api-version=(?P<version>[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?))?''',
+  '''\bfrom\s+azure\.ai\.contentsafety\b''',
+  '''["']@azure-rest/ai-content-safety["']''',
+]
+examples = [
+  "client = ContentSafetyClient(endpoint, AzureKeyCredential(key))",
+  'client = ContentSafetyClient(endpoint, credential, api_version="2024-09-01")',
+  'url = f"{endpoint}/contentsafety/text:analyze?api-version=2024-09-01"',
+  "from azure.ai.contentsafety import ContentSafetyClient",
+  'import ContentSafetyClient from "@azure-rest/ai-content-safety"',
+]
+counter_examples = ["from azure.identity import DefaultAzureCredential", "content_safety = True", "from azure.ai.inference import ChatCompletionsClient"]
+
+[[guardrail]]
+id = "guardrails-ai"
+name = "Guardrails AI"
+language = "python"
+patterns = [
+  '''\bGuard\s*\(''',
+  # Guard.from_rail("file.rail"): identifier = the rail path when it is a literal.
+  '''\bGuard\.(?:from_rail|for_rail|from_rail_string|for_rail_string|from_pydantic|for_pydantic|for_string)\s*\(\s*(?:["'](?P<identifier>[^"']+\.rail)["'])?''',
+  # Hub validators: hub://guardrails/<name>.
+  '''["']hub://guardrails/(?P<identifier>[a-z0-9_-]+)["']''',
+]
+examples = [
+  "guard = Guard().use(RegexMatch, regex='x', on_fail=OnFailAction.EXCEPTION)",
+  "guard = Guard.from_rail('support.rail')",
+  "guard = Guard.for_pydantic(output_class=Ticket)",
+  "guardrails hub install 'hub://guardrails/detect_pii'",
+]
+counter_examples = ["Guardian(config)", "NemoGuard(x)", "guard = None", "bodyguard()"]
+
+[[guardrail]]
+id = "nemo-guardrails"
+name = "NVIDIA NeMo Guardrails"
+language = "python"
+patterns = [
+  # RailsConfig.from_path("./config"): identifier = the config path when it is a literal.
+  '''\bRailsConfig\.from_path\s*\(\s*(?:["'](?P<identifier>[^"']+)["'])?''',
+  '''\bRailsConfig\.from_content\s*\(''',
+]
+examples = [
+  'config = RailsConfig.from_path("./config")',
+  "config = RailsConfig.from_path(os.path.join(BASE, 'rails'))",
+  "config = RailsConfig.from_content(colang_content=c, yaml_content=y)",
+]
+counter_examples = ["from nemoguardrails import LLMRails", "RailsConfig = None", "config.from_path('x')"]
+
+[[guardrail]]
+id = "llm-guard"
+name = "LLM Guard"
+language = "python"
+patterns = [
+  '''\b(?:scan_prompt|scan_output)\s*\(''',
+  '''\bfrom\s+llm_guard(?:\.\w+)*\s+import\b''',
+]
+examples = [
+  "sanitized, valid, scores = scan_prompt(input_scanners, prompt)",
+  "out, ok, sc = scan_output(output_scanners, prompt, response)",
+  "from llm_guard.input_scanners import Anonymize, PromptInjection",
+]
+counter_examples = ["rescan_prompt_cache = 1", "scan_prompts(x)", "import llm"]
+
+[[guardrail]]
+id = "llama-guard"
+name = "Llama Guard / Prompt Guard"
+language = "any"
+patterns = [
+  # Model ids used as string literals (Hugging Face repo, Groq, Together, Ollama tag...).
+  '''(?i)["'](?P<identifier>(?:[a-z0-9._-]+/)?[a-z0-9._-]*(?:llama-?guard|prompt-?guard|shieldgemma|granite-guardian|nemoguard|qwen3guard|gpt-oss-safeguard)[a-z0-9._:-]*)["']''',
+  '''\bLlamaFirewall\s*\(''',
+]
+examples = [
+  'AutoModelForCausalLM.from_pretrained("meta-llama/Llama-Guard-3-8B")',
+  'model: "meta-llama/llama-guard-4-12b"',
+  'ollama.chat(model="llama-guard3:8b", messages=m)',
+  'pipeline("text-classification", model="meta-llama/Llama-Prompt-Guard-2-86M")',
+  'tok = AutoTokenizer.from_pretrained("google/shieldgemma-2b")',
+  "fw = LlamaFirewall(scanners={})",
+]
+counter_examples = ['"bodyguard"', '"meta-llama/Llama-3.1-8B-Instruct"', '"guard"', "llama_guard = None"]
+
+[[guardrail]]
+id = "crewai-task-guardrail"
+name = "CrewAI task guardrail"
+language = "python"
+patterns = [
+  # Task(..., guardrail=validate) or guardrail="description": identifier = function or text.
+  '''\bTask\s*\((?:[^()]|\([^()]*\)){0,600}?\bguardrails?\s*=\s*\[?\s*(?P<identifier>["'][^"']+["']|[A-Za-z_]\w*)''',
+]
+examples = [
+  "t = Task(description='d', expected_output='o', agent=a, guardrail=validate_output)",
+  "t = Task(description='d', agent=a, guardrail='must not contain PII')",
+  "Task(description='d', agent=a, guardrails=[check_len, check_pii])",
+]
+counter_examples = ["Task(description='d', agent=a)", "Task(description='d', guardrail_max_retries=3)", "guardrail = validate"]
+
+[[guardrail]]
+id = "presidio"
+name = "Microsoft Presidio"
+language = "python"
+patterns = [
+  '''\b(?:AnalyzerEngine|AnonymizerEngine|BatchAnalyzerEngine)\s*\(''',
+  '''\bfrom\s+presidio_(?:analyzer|anonymizer|image_redactor)\b''',
+]
+examples = [
+  "analyzer = AnalyzerEngine()",
+  "anonymizer = AnonymizerEngine()",
+  "from presidio_analyzer import AnalyzerEngine",
+]
+counter_examples = ["import spacy", "analyzer_engine = None", "from analyzer import x"]
