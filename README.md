@@ -15,7 +15,10 @@
 ---
 
 <p align="center">
-  <img src="https://raw.githubuserconte### What a lockfile gives you
+  <img src="https://raw.githubusercontent.com/cr0hn/ai-lockfile/master/assets/demo.gif" alt="ai-lockfile generating ai.lock and failing the build when the code changes" width="760">
+</p>
+
+### What a lockfile gives you
 
 A lockfile is a file, committed next to the code, that records exactly what a
 project depends on. `uv.lock`, `poetry.lock`, `package-lock.json` and `Cargo.lock`
@@ -64,10 +67,6 @@ checks the project against it.
 
 It is a single Rust binary. It needs no network, no account and no LLM, it never
 runs the code it scans, and it never stores secret values.
-
-r matches it and prints what
-changed. It is a single Rust binary that needs no network, no account and no LLM,
-and it never runs the code it scans.
 
 ## The workflow
 
