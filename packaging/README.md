@@ -1,5 +1,7 @@
 # Packaging (PyPI and npm, no Rust needed for users)
 
+Status: the packages are built and checked locally but not published to PyPI or npm.
+
 Package name on both registries: `ai-lockfile`. The installed command is the
 `[[bin]] name` of the root `Cargo.toml`; scripts read it, nothing is hardcoded.
 

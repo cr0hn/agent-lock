@@ -19,7 +19,8 @@
 ai-lockfile reads a project and writes `ai.lock`, a deterministic TOML file with
 everything AI and agents in it: frameworks and provider SDKs with their resolved
 versions, models, guardrails, inference settings, tools and their parameters, MCP
-servers, prompts and instruction files. You commit it. In every build,
+servers, prompts and instruction files, from source code and from known AI config
+files (LiteLLM, CrewAI, promptfoo, Continue and others). You commit it. In every build,
 `ai-lockfile verify` fails when the code no longer matches it and prints what
 changed. It is a single Rust binary that needs no network, no account and no LLM,
 and it never runs the code it scans.
@@ -57,7 +58,7 @@ resolved versions and adds what a package lockfile cannot see.
 flowchart LR
     A["Source code"] --> G["ai-lockfile generate"]
     B["Package lockfiles: uv.lock, package-lock.json, ..."] --> G
-    C["AI files: .mcp.json, AGENTS.md, skills, prompts"] --> G
+    C["AI files: .mcp.json, AGENTS.md, skills, prompts, AI config files"] --> G
     G --> L["ai.lock, committed next to uv.lock"]
 ```
 
@@ -80,14 +81,19 @@ It reads the repository and records:
 | Section | What | Example | From where |
 |---|---|---|---|
 | `component` | Frameworks and provider SDKs, with the exact resolved version | `anthropic==0.42.0` | `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, manifests, imports |
-| `model` | Model ids per provider, as `pinned` (dated snapshot), `alias` (the provider can repoint it) or `dynamic` (chosen at runtime) | `claude-3-5-haiku-latest`, alias | String literals in code |
+| `model` | Model ids per provider, as `pinned` (dated snapshot), `alias` (the provider can repoint it) or `dynamic` (chosen at runtime) | `claude-3-5-haiku-latest`, alias | String literals in code, AI config files |
 | `guardrail` | Guardrail used, with id and version when written in code | Bedrock `gr-support`, version `2` | Code |
-| `setting` | Parameters, endpoints, regions, API versions, beta headers | `temperature = 0`, `eu-west-1` | Literals in code |
-| `env` | Names (never values) of provider environment variables | `ANTHROPIC_API_KEY` | `os.environ`, `process.env`, `.env.example`, Compose files, Dockerfiles |
+| `setting` | Parameters, endpoints, regions, API versions, beta headers | `temperature = 0`, `eu-west-1` | Literals in code, AI config files |
+| `env` | Names (never values) of provider environment variables | `ANTHROPIC_API_KEY` | `os.environ`, `process.env`, `.env.example`, Compose files, Dockerfiles, AI config files (names only) |
 | `tool` | Tools with their parameters, required or optional | `crear_ticket(titulo, descripcion, prioridad?)` | Tool decorators and calls |
-| `mcp` | MCP servers, with the package and version they launch | `@modelcontextprotocol/server-github@2025.4.8` | `.mcp.json` and similar, code |
+| `mcp` | MCP servers, with the package and version they launch | `@modelcontextprotocol/server-github@2025.4.8` | `.mcp.json` and similar, AI config files, code |
 | `prompt` | Inline prompts (hash only) | system prompt in `src/agents.py` | Code |
-| `file` | Instruction files, prompt files, skills (hash only) | `AGENTS.md`, `skills/triage/SKILL.md` | Repository files |
+| `file` | Instruction files, prompt files, skills, AI config files (hash only) | `AGENTS.md`, `skills/triage/SKILL.md`, `litellm_config.yaml` | Repository files |
+
+Besides code, it reads these AI config files: LiteLLM proxy, CrewAI `agents.yaml`,
+LangGraph `langgraph.json`, promptfoo, Continue, Aider, AutoGen `OAI_CONFIG_LIST`, Claude Code
+`.claude/settings.json`, Codex `.codex/config.toml` and Goose. Only documented keys are read, never
+keys that hold secrets. Which keys: [docs/format.md](docs/format.md#ai-config-files).
 
 Every field: [docs/format.md](docs/format.md).
 
@@ -113,7 +119,7 @@ declared range only, and an upgrade inside that range is not seen. Use
 
 ## Install
 
-Nothing is published yet. Today, build it with Rust:
+Nothing is published yet. Today, build it with Rust (1.88 or newer):
 
 ```console
 $ cargo install --locked --git https://github.com/cr0hn/ai-lockfile ai-lockfile
@@ -153,7 +159,7 @@ A trimmed excerpt of the `ai.lock` it wrote (real output):
 
 ```toml
 version = 1
-rules = "20c49d68cdfc6cc37d2c2aec3fb4eee33fa847c6626c80575112265236d3507a"
+rules = "17c0917711568a715b363fb7c25697361bb58ebcc6f5d49847041eb8ccec7cfb"
 
 [[component]]
 id = "anthropic-sdk-python"
@@ -236,8 +242,8 @@ Remote MCP servers (URL recorded, served tools not verified): 1
 |---|---|
 | `ai-lockfile generate` | Scan the project and write `ai.lock`. |
 | `ai-lockfile verify` | Compare the project with `ai.lock`. Exit 0 match, 1 changed, 2 error. Never writes. |
-| `ai-lockfile diff` | `ai.lock` against the project. |
-| `ai-lockfile diff OLD NEW` | Two versions of the lock; needs nothing else. |
+| `ai-lockfile diff` | `ai.lock` against the project. Exit 0 even when they differ. |
+| `ai-lockfile diff OLD NEW` | Two versions of the lock; does not scan the project (`--root` and `-l` are ignored). |
 | `ai-lockfile audit` | What is pinned, what is an alias, what is not captured. |
 | `ai-lockfile export -o bom.json` | CycloneDX 1.6 BOM. |
 | `ai-lockfile rules` | What this build detects. |
@@ -292,7 +298,9 @@ regenerate and commit `ai.lock`.
 ## How good is it
 
 Measured on a battery of 117 real open-source agent projects, Python and
-TypeScript (the same corpus used to evaluate canarylint):
+TypeScript (the same corpus used to evaluate canarylint). These numbers were taken
+before the project was renamed to ai-lockfile and before it read AI config files,
+and have not been measured again on the current version (0.1.0):
 
 | Check | Result |
 |---|---|
@@ -364,9 +372,8 @@ checks. To add one, see [docs/rules.md](docs/rules.md).
 
 ## Roadmap
 
-Planned, in order: read well-known AI configuration files (LiteLLM, CrewAI, promptfoo,
-Continue, Aider, AutoGen and others); install without Rust through `uvx`/`pipx` and `npx`;
-**enforce the lock at runtime** with a small library the application calls before using a
+Planned, in order: install without Rust through `uvx`/`pipx` and `npx` (the packages are
+built, not yet published); **enforce the lock at runtime** with a small library the application calls before using a
 model, guardrail or MCP server, so `ai.lock` is not only checked in the build but respected in
 production; update one item at a time; monorepos and more languages. Details in
 [`ROADMAP.md`](ROADMAP.md).
@@ -383,7 +390,7 @@ $ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 Layout: `rules` (rule loading and self-check), `lexer` (comments and literals),
-`packages` (manifests and lockfiles), `scan` (walks and applies rules), `lock`
+`packages` (manifests and lockfiles), `config` (known AI config files), `scan` (walks and applies rules), `lock`
 (format, atomic write), `diff`, `audit`, `cyclonedx`, `main` (CLI).
 
 ## License

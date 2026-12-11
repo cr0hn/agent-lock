@@ -1,15 +1,17 @@
 # ai-lockfile
 
-> Rust CLI that statically scans Python and TypeScript/JavaScript projects (never runs them) and writes `ai.lock`, a deterministic TOML lockfile of everything AI and agents: frameworks and provider SDKs with resolved versions, models (pinned, alias or dynamic), guardrails, inference settings, endpoints, provider env var names, tools with parameters, MCP servers, inline prompts, prompt files, skills and agent instruction files. A build then runs `ai-lockfile verify` to check the code still matches.
+> Rust CLI that statically scans Python and TypeScript/JavaScript projects (never runs them) and writes `ai.lock`, a deterministic TOML lockfile of everything AI and agents: frameworks and provider SDKs with resolved versions, models (pinned, alias or dynamic), guardrails, inference settings, endpoints, provider env var names, tools with parameters, MCP servers, inline prompts, prompt files, skills and agent instruction files. It also reads known AI config files (LiteLLM, CrewAI `agents.yaml`, LangGraph, promptfoo, Continue, Aider, AutoGen `OAI_CONFIG_LIST`, Claude Code `.claude/settings.json`, Codex, Goose): only documented keys, never secret values. A build then runs `ai-lockfile verify` to check the code still matches.
 
 ## Commands
 
-- `ai-lockfile generate [--root DIR] [-l FILE] [--include-tests|--exclude-tests]`: scan and write `ai.lock`. Test code (`test`/`tests`/`__tests__`/`fixtures`/`e2e`/`spec` directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`) is skipped unless `--include-tests`; the choice is recorded in `ai.lock` (`include-tests = true`), kept by later `generate` runs unless `--exclude-tests`, and `verify` and `diff` read it from the lock.
+- `ai-lockfile generate [--root DIR] [-l FILE] [--include-tests|--exclude-tests]`: scan and write `ai.lock`. Test code (directories such as `test`/`tests`/`__tests__`/`fixtures`/`e2e`/`spec`, files such as `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`; full list in docs/format.md) is skipped unless `--include-tests`; the choice is recorded in `ai.lock` (`include-tests = true`), kept by later `generate` runs unless `--exclude-tests`, and `verify` and `diff` read it from the lock.
 - `ai-lockfile verify [--require POLICIES] [--format text|json]`: exit 0 match, 1 differences (printed), 2 error or failed policy. Never writes.
-- `ai-lockfile diff` (lock vs project) or `ai-lockfile diff OLD NEW` (two lockfiles, needs nothing else).
-- `ai-lockfile audit [--require POLICIES]`: pinned vs alias vs dynamic models, unpinned MCP servers, components without locked versions, guardrails.
+- `ai-lockfile diff [--format text|json]` (lock vs project) or `ai-lockfile diff OLD NEW` (two lockfiles, does not scan the project). Exit 0 even when there are differences.
+- `ai-lockfile audit [--require POLICIES] [--format text|json]`: pinned vs alias vs dynamic models, unpinned MCP servers, components without locked versions, guardrails.
 - `ai-lockfile export [-o FILE]`: CycloneDX 1.6 JSON.
 - `ai-lockfile rules`: frameworks, SDKs, model families and guardrails this build detects.
+- All commands except `rules` take `--root DIR` (default `.`) and `-l FILE` (default `ai.lock` in the root).
+- Install: today only with Rust (`cargo install --locked --git https://github.com/cr0hn/ai-lockfile ai-lockfile`). PyPI and npm packages are built but not published.
 - Policies: `pinned-models`, `pinned-mcp`, `resolved-versions`, `guardrails`.
 
 ## Purpose
@@ -34,4 +36,5 @@
 - [README](README.md)
 - [Lock format](docs/format.md)
 - [Rules and how to add them](docs/rules.md)
+- [AI config files read](docs/format.md#ai-config-files)
 - Rule files: `rules/python.toml`, `rules/typescript.toml`, `rules/models.toml`, `rules/guardrails.toml`, `rules/common.toml`

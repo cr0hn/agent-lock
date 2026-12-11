@@ -1,14 +1,11 @@
 # Roadmap
 
-Where `ai-lockfile` is going. Items move to the README when they ship.
+Where `ai-lockfile` is going. Items are removed from here when they ship.
 
 ## In progress
 
-- **Known AI configuration files.** Read models, parameters, endpoints and MCP servers from
-  well-known config formats (LiteLLM proxy, CrewAI `agents.yaml`, promptfoo, Continue, Aider,
-  AutoGen `OAI_CONFIG_LIST`, Claude Code settings and similar), not only from source code.
-  Secret values are never stored.
-- **Install without Rust.** Publish the binary as a Python package (`uvx ai-lockfile`,
+- **Install without Rust.** The packages are built (see `packaging/README.md`) but not published to
+  PyPI or npm yet. Publish the binary as a Python package (`uvx ai-lockfile`,
   `pipx install ai-lockfile`) and as an npm package (`npx ai-lockfile`), one prebuilt binary per
   platform, the way Ruff, uv, esbuild and Biome are distributed.
 

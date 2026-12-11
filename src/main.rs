@@ -44,8 +44,10 @@ enum Command {
         format: Format,
     },
     /// Show differences: ai.lock vs the project, or between two lockfiles.
+    #[command(override_usage = "ai-lockfile diff [OPTIONS] [OLD NEW]")]
     Diff {
-        /// Two lockfiles, OLD then NEW (e.g. base branch vs pull request).
+        /// Two lockfiles, OLD then NEW (e.g. base branch vs pull request). With them, the project
+        /// is not scanned and `--root` and `--lock` are ignored. The exit code is 0 even when there are differences.
         #[arg(num_args = 2, value_names = ["OLD", "NEW"])]
         locks: Vec<PathBuf>,
         #[command(flatten)]
@@ -94,9 +96,10 @@ impl Target {
 
 #[derive(Args)]
 struct Tests {
-    /// Also scan test code: `test`, `tests`, `__tests__`, `fixtures`, `e2e` and `spec`
-    /// directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` and `*.spec.*` files.
-    /// Recorded in ai.lock and kept by later runs; `verify` and `diff` read it from there.
+    /// Also scan test code: directories such as `test`, `tests`, `__tests__`, `fixtures`, `e2e`
+    /// and `spec`, and files such as `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` and
+    /// `*.spec.*` (full list: docs/format.md). Recorded in ai.lock and kept by later runs;
+    /// `verify` and `diff` read it from there.
     #[arg(long, conflicts_with = "exclude_tests")]
     include_tests: bool,
     /// Stop scanning test code (undoes a recorded `--include-tests`).
