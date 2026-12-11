@@ -1,14 +1,14 @@
 # ai.lock format (version 1)
 
-`ai.lock` is TOML. It is written by `agent-lock generate` and compared by `agent-lock verify`
-and `agent-lock diff`. Do not edit it by hand.
+`ai.lock` is TOML. It is written by `ai-lockfile generate` and compared by `ai-lockfile verify`
+and `ai-lockfile diff`. Do not edit it by hand.
 
 ## Top level
 
 | Key | Meaning |
 |---|---|
 | `version` | Format version, `1`. A different value fails with exit code 2. |
-| `rules` | SHA-256 of the embedded detection rules. A new agent-lock with different rules makes `verify` report "Detection rules changed" (exit 1): regenerate to adopt them. |
+| `rules` | SHA-256 of the embedded detection rules. A new ai-lockfile with different rules makes `verify` report "Detection rules changed" (exit 1): regenerate to adopt them. |
 | `include-tests` | Optional, `true` only (omitted otherwise). Test code was scanned. Written by `generate --include-tests`, kept by later `generate` runs, removed by `generate --exclude-tests`; `verify` and `diff` read it from the lock. |
 | `[[component]]` | Frameworks, provider SDKs, gateways, guardrail libraries and MCP SDKs. |
 | `[[model]]` | Model references. |

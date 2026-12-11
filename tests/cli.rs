@@ -1,4 +1,4 @@
-//! End-to-end tests of the `agent-lock` binary on fixture projects.
+//! End-to-end tests of the `ai-lockfile` binary on fixture projects.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ impl Project {
     }
 
     fn cmd(&self) -> Command {
-        let mut c = Command::cargo_bin("agent-lock").unwrap();
+        let mut c = Command::cargo_bin("ai-lockfile").unwrap();
         c.current_dir(self.dir.path());
         c
     }
@@ -199,7 +199,7 @@ fn diff_between_two_locks_needs_no_project() {
         .assert()
         .success();
     let empty = tempfile::tempdir().unwrap();
-    let out = Command::cargo_bin("agent-lock")
+    let out = Command::cargo_bin("ai-lockfile")
         .unwrap()
         .current_dir(empty.path())
         .args(["diff", "--format", "json"])
@@ -395,7 +395,7 @@ fn closed_stdout_keeps_the_exit_code() {
     p.generate();
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_agent-lock"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_ai-lockfile"))
         .current_dir(p.dir.path())
         .arg("audit")
         .stdout(writer)
@@ -430,7 +430,7 @@ fn lock_permissions_are_kept_and_new_locks_are_readable() {
 
 #[test]
 fn rules_command_lists_frameworks() {
-    Command::cargo_bin("agent-lock")
+    Command::cargo_bin("ai-lockfile")
         .unwrap()
         .arg("rules")
         .assert()

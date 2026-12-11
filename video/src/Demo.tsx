@@ -1,19 +1,22 @@
 import React from 'react';
 import {AbsoluteFill, useCurrentFrame} from 'remotion';
+import {loadFont} from '@remotion/google-fonts/JetBrainsMono';
 import {DIFF, GENERATE, MATCH, MISMATCH, VERIFY_FAIL} from './data';
 
+const {fontFamily} = loadFont('normal', {weights: ['400', '700'], subsets: ['latin']});
+
 const C = {
-  bg: '#faf8f3',
-  bar: '#ece8dd',
-  text: '#26231f',
-  muted: '#8a8478',
-  accent: '#1d4f9c',
-  red: '#b3261e',
-  amber: '#9a5b00',
-  green: '#2f7d32',
+  bg: '#f3f8fc',
+  bar: '#e1edf7',
+  text: '#1b2836',
+  muted: '#6b8299',
+  accent: '#1f6fb2',
+  red: '#c0392b',
+  amber: '#a66300',
+  green: '#2e7d4f',
 };
-const FONT = 'Menlo, "SF Mono", Monaco, "Courier New", monospace';
-const SIZE = 29;
+const FONT = `${fontFamily}, Menlo, monospace`;
+const SIZE = 24;
 
 // Scene start frames (30 fps).
 const T2 = 110; // edit
@@ -25,7 +28,7 @@ const typed = (s: string, frame: number, start: number) =>
 
 const Prompt: React.FC<{text: string; cursor: boolean}> = ({text, cursor}) => (
   <div style={{whiteSpace: 'pre'}}>
-    <span style={{color: C.green}}>$ </span>
+    <span style={{color: C.accent, fontWeight: 700}}>$ </span>
     {text}
     {cursor ? <span style={{background: C.text, color: C.bg}}> </span> : null}
   </div>
@@ -49,16 +52,14 @@ export const Demo: React.FC = () => {
 
   return (
     <AbsoluteFill style={{background: C.bg, fontFamily: FONT, fontSize: SIZE, color: C.text}}>
-      <div style={{height: 56, background: C.bar, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 10}}>
-        {['#e0a39e', '#e6cf93', '#a9cfa3'].map((c) => (
-          <div key={c} style={{width: 16, height: 16, borderRadius: 8, background: c}} />
-        ))}
-        <span style={{marginLeft: 16, fontSize: 22, color: C.muted}}>agent-lock</span>
+      <div style={{height: 56, background: C.bar, display: 'flex', alignItems: 'center', padding: '0 28px', borderBottom: `3px solid #4DB5FF`}}>
+        <div style={{width: 14, height: 14, borderRadius: 3, background: '#4DB5FF', transform: 'rotate(45deg)'}} />
+        <span style={{marginLeft: 18, fontSize: 24, fontWeight: 700, color: C.accent}}>ai-lockfile</span>
       </div>
       <div style={{padding: '30px 48px', lineHeight: 1.36}}>
         {scene === 1 ? (
           <>
-            <Cmd cmd="agent-lock generate" frame={frame} start={12} blink={blink} />
+            <Cmd cmd="ai-lockfile generate" frame={frame} start={12} blink={blink} />
             <div style={{height: 14}} />
             {frame >= 60 ? <Out>{GENERATE}</Out> : null}
           </>
@@ -79,7 +80,7 @@ export const Demo: React.FC = () => {
         ) : null}
         {scene === 3 ? (
           <>
-            <Cmd cmd="agent-lock verify" frame={frame} start={T3 + 6} blink={blink} />
+            <Cmd cmd="ai-lockfile verify" frame={frame} start={T3 + 6} blink={blink} />
             <div style={{height: 14}} />
             {frame >= T3 + 40 ? (
               <>
@@ -106,12 +107,12 @@ export const Demo: React.FC = () => {
         ) : null}
         {scene === 4 ? (
           <>
-            <Cmd cmd="agent-lock generate" frame={frame} start={T4 + 4} blink={frame < T4 + 50 && blink} />
+            <Cmd cmd="ai-lockfile generate" frame={frame} start={T4 + 4} blink={frame < T4 + 50 && blink} />
             {frame >= T4 + 45 ? <Out>{GENERATE}</Out> : null}
             {frame >= T4 + 52 ? (
               <>
                 <div style={{height: 14}} />
-                <Cmd cmd="agent-lock verify" frame={frame} start={T4 + 52} blink={blink} />
+                <Cmd cmd="ai-lockfile verify" frame={frame} start={T4 + 52} blink={blink} />
               </>
             ) : null}
             {frame >= T4 + 90 ? <Out color={C.green} bold>{MATCH}</Out> : null}

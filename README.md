@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/cr0hn/agent-lock/master/assets/agent-lock-logo.svg" width="120" height="120" alt="agent-lock logo">
+  <img src="https://raw.githubusercontent.com/cr0hn/ai-lockfile/master/assets/ai-lockfile-logo.svg" width="120" height="120" alt="ai-lockfile logo">
 
-# agent-lock
+# ai-lockfile
 
 `ai.lock`: the missing lockfile for the AI side of a Python or TypeScript project.
 
@@ -13,14 +13,14 @@
 ---
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/cr0hn/agent-lock/master/assets/demo.gif" alt="agent-lock generating ai.lock and failing the build when the code changes" width="760">
+  <img src="https://raw.githubusercontent.com/cr0hn/ai-lockfile/master/assets/demo.gif" alt="ai-lockfile generating ai.lock and failing the build when the code changes" width="760">
 </p>
 
-agent-lock reads a project and writes `ai.lock`, a deterministic TOML file with
+ai-lockfile reads a project and writes `ai.lock`, a deterministic TOML file with
 everything AI and agents in it: frameworks and provider SDKs with their resolved
 versions, models, guardrails, inference settings, tools and their parameters, MCP
 servers, prompts and instruction files. You commit it. In every build,
-`agent-lock verify` fails when the code no longer matches it and prints what
+`ai-lockfile verify` fails when the code no longer matches it and prints what
 changed. It is a single Rust binary that needs no network, no account and no LLM,
 and it never runs the code it scans.
 
@@ -42,10 +42,10 @@ in a commit that looks unrelated, and nothing stops the build.
 `ai.lock` versions all of that the same way a package lockfile versions
 dependencies, whatever the language:
 
-- `agent-lock generate` writes it; you commit it.
-- `agent-lock verify` runs in every build. If the code or the dependencies no
+- `ai-lockfile generate` writes it; you commit it.
+- `ai-lockfile verify` runs in every build. If the code or the dependencies no
   longer match `ai.lock`, it fails and prints what changed.
-- To accept a change, run `agent-lock generate` again and commit the new `ai.lock`
+- To accept a change, run `ai-lockfile generate` again and commit the new `ai.lock`
   with the change. The change is explicit and versioned in git, like a dependency
   upgrade.
 
@@ -55,7 +55,7 @@ resolved versions and adds what a package lockfile cannot see.
 
 ```mermaid
 flowchart LR
-    A["Source code"] --> G["agent-lock generate"]
+    A["Source code"] --> G["ai-lockfile generate"]
     B["Package lockfiles: uv.lock, package-lock.json, ..."] --> G
     C["AI files: .mcp.json, AGENTS.md, skills, prompts"] --> G
     G --> L["ai.lock, committed next to uv.lock"]
@@ -65,10 +65,10 @@ The build loop:
 
 ```mermaid
 flowchart TD
-    A["Commit"] --> V["agent-lock verify"]
+    A["Commit"] --> V["ai-lockfile verify"]
     V -->|"exit 0: matches"| OK["Build continues"]
     V -->|"exit 1: prints what changed"| R["Review the change"]
-    R --> G["agent-lock generate"]
+    R --> G["ai-lockfile generate"]
     G --> C["Commit ai.lock with the change"]
     C --> A
 ```
@@ -113,11 +113,19 @@ declared range only, and an upgrade inside that range is not seen. Use
 
 ## Install
 
-There are no prebuilt releases yet. Build it with Rust:
+Nothing is published yet. Today, build it with Rust:
 
 ```console
-$ cargo install --locked --git https://github.com/cr0hn/agent-lock agent-lock
+$ cargo install --locked --git https://github.com/cr0hn/ai-lockfile ai-lockfile
 $ cargo install --locked --path .       # or, from a checkout
+```
+
+Coming soon (the packages are built but not yet published to PyPI or npm):
+
+```console
+$ uvx ai-lockfile
+$ pipx install ai-lockfile
+$ npx ai-lockfile
 ```
 
 Windows: `cargo install` works the same. To cross-compile a Windows executable from
@@ -127,7 +135,7 @@ macOS or Linux, use [`cargo-xwin`](https://github.com/rust-cross/cargo-xwin):
 $ cargo xwin build --release --target x86_64-pc-windows-msvc
 ```
 
-The result is `target/x86_64-pc-windows-msvc/release/agent-lock.exe`.
+The result is `target/x86_64-pc-windows-msvc/release/ai-lockfile.exe`.
 
 ## First lock
 
@@ -135,9 +143,9 @@ The fixture in `tests/fixtures/py-project` is a small support app: an Anthropic,
 OpenAI and a Bedrock call, a Pydantic AI agent with one tool, and three MCP servers.
 
 ```console
-$ agent-lock generate
+$ ai-lockfile generate
 wrote ./ai.lock: 4 components, 6 models, 1 guardrails, 3 MCP servers, 1 tools
-$ agent-lock verify
+$ ai-lockfile verify
 ./ai.lock matches the project
 ```
 
@@ -183,7 +191,7 @@ guardrail moves to version 3, and `prioridad` becomes required. `verify` exits w
 1 and prints (real output):
 
 ```console
-$ agent-lock verify
+$ ai-lockfile verify
 ~ component pypi anthropic-sdk-python
     resolved: -anthropic==0.42.0 +anthropic==0.43.0
 + model anthropic claude-3-5-haiku-20241022  files=src/agents.py status=pinned version=20241022
@@ -193,17 +201,17 @@ $ agent-lock verify
 ~ tool src/agents.py crear_ticket
     `prioridad` changed from optional to required
 
-./ai.lock does not match the project. Review the changes, run `agent-lock generate` and commit ai.lock.
+./ai.lock does not match the project. Review the changes, run `ai-lockfile generate` and commit ai.lock.
 ```
 
-If the change is intended, run `agent-lock generate` and commit the new `ai.lock`
-with it. `agent-lock diff old.lock ai.lock` prints the difference between any two
+If the change is intended, run `ai-lockfile generate` and commit the new `ai.lock`
+with it. `ai-lockfile diff old.lock ai.lock` prints the difference between any two
 versions of the file, so git history shows when the model and the SDK changed.
 
 `audit` shows what is pinned and what is not (trimmed):
 
 ```console
-$ agent-lock audit
+$ ai-lockfile audit
 Components: 4 (0 without a locked version)
 Pinned models: 3
   anthropic claude-sonnet-4-5-20250929
@@ -226,13 +234,13 @@ Remote MCP servers (URL recorded, served tools not verified): 1
 
 | Command | What it does |
 |---|---|
-| `agent-lock generate` | Scan the project and write `ai.lock`. |
-| `agent-lock verify` | Compare the project with `ai.lock`. Exit 0 match, 1 changed, 2 error. Never writes. |
-| `agent-lock diff` | `ai.lock` against the project. |
-| `agent-lock diff OLD NEW` | Two versions of the lock; needs nothing else. |
-| `agent-lock audit` | What is pinned, what is an alias, what is not captured. |
-| `agent-lock export -o bom.json` | CycloneDX 1.6 BOM. |
-| `agent-lock rules` | What this build detects. |
+| `ai-lockfile generate` | Scan the project and write `ai.lock`. |
+| `ai-lockfile verify` | Compare the project with `ai.lock`. Exit 0 match, 1 changed, 2 error. Never writes. |
+| `ai-lockfile diff` | `ai.lock` against the project. |
+| `ai-lockfile diff OLD NEW` | Two versions of the lock; needs nothing else. |
+| `ai-lockfile audit` | What is pinned, what is an alias, what is not captured. |
+| `ai-lockfile export -o bom.json` | CycloneDX 1.6 BOM. |
+| `ai-lockfile rules` | What this build detects. |
 
 Common options: `--root DIR` (project to scan, default `.`), `-l FILE` (lockfile,
 default `ai.lock` in the root), `--format text|json` (`verify`, `diff`, `audit`),
@@ -242,15 +250,15 @@ later `generate` runs, and read by `verify` and `diff`.
 
 ## Run it in every build
 
-Run `agent-lock verify` anywhere you run your tests, like `uv lock --check` or
+Run `ai-lockfile verify` anywhere you run your tests, like `uv lock --check` or
 `npm ci`. Exit 0 means the lock matches. Exit 1 means it changed and the
 differences are printed. Exit 2 is an error or a failed policy.
 
 A generic CI step:
 
 ```yaml
-- run: cargo install --locked --git https://github.com/cr0hn/agent-lock --rev <commit> agent-lock
-- run: agent-lock verify --require resolved-versions
+- run: cargo install --locked --git https://github.com/cr0hn/ai-lockfile --rev <commit> ai-lockfile
+- run: ai-lockfile verify --require resolved-versions
 ```
 
 Replace `<commit>` with the commit you pin, or use a binary you build once and
@@ -260,9 +268,9 @@ cache. A pre-commit hook:
 repos:
   - repo: local
     hooks:
-      - id: agent-lock
-        name: agent-lock verify
-        entry: agent-lock verify
+      - id: ai-lockfile
+        name: ai-lockfile verify
+        entry: ai-lockfile verify
         language: system
         pass_filenames: false
         always_run: true
@@ -277,7 +285,7 @@ Policies, with `--require` on `verify` and `audit` (exit 2 when they fail):
 | `resolved-versions` | a framework or SDK has no exact version in any lockfile |
 | `guardrails` | no guardrail is detected |
 
-Pin the `agent-lock` version in the build and upgrade it on purpose. A release with
+Pin the `ai-lockfile` version in the build and upgrade it on purpose. A release with
 new detection rules makes `verify` report "Detection rules changed" until you
 regenerate and commit `ai.lock`.
 
@@ -307,7 +315,7 @@ Known misses:
 
 ## Supported frameworks and SDKs
 
-From `agent-lock rules`.
+From `ai-lockfile rules`.
 
 | Kind | Python | TypeScript and JavaScript |
 |---|---|---|
@@ -340,7 +348,7 @@ checks. To add one, see [docs/rules.md](docs/rules.md).
 
 - [docs/format.md](docs/format.md): every field of `ai.lock`, determinism, what is scanned.
 - [docs/rules.md](docs/rules.md): rule files and how to add one.
-- `agent-lock export`: [CycloneDX](https://cyclonedx.org/) 1.6 JSON.
+- `ai-lockfile export`: [CycloneDX](https://cyclonedx.org/) 1.6 JSON.
 
 ## Ideas taken from other projects
 
@@ -351,7 +359,7 @@ checks. To add one, see [docs/rules.md](docs/rules.md).
 - **CycloneDX**: the format used by `export`.
 - **Cisco AI BOM, Snyk AI-BOM, Trusera ai-bom**: inventories or risk reports, not a
   lockfile checked in the build.
-- **mcp-pin and skill lockfiles**: each pins one piece. agent-lock puts them in
+- **mcp-pin and skill lockfiles**: each pins one piece. ai-lockfile puts them in
   one deterministic file with a build check.
 
 ## Roadmap

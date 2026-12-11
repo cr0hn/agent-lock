@@ -37,7 +37,7 @@ pub struct Change {
 /// Result of a comparison.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
-    /// The detection rules differ (a different agent-lock version produced one of the locks).
+    /// The detection rules differ (a different ai-lockfile version produced one of the locks).
     pub rules_changed: bool,
     /// Differences.
     pub changes: Vec<Change>,
@@ -231,7 +231,7 @@ pub fn render(r: &Report) -> String {
     let mut s = String::new();
     if r.rules_changed {
         s.push_str(
-            "Detection rules changed (different agent-lock version): regenerate to adopt them.\n",
+            "Detection rules changed (different ai-lockfile version): regenerate to adopt them.\n",
         );
     }
     let mut last: Option<(&str, &str)> = None;

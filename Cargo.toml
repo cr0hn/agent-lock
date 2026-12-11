@@ -1,18 +1,18 @@
 [package]
-name = "agent-lock"
+name = "ai-lockfile"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "ai.lock: a lockfile for the AI side of Python and TypeScript projects (frameworks, SDKs, models, guardrails, tools, MCP, prompts), checked in the build"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
-repository = "https://github.com/cr0hn/agent-lock"
+repository = "https://github.com/cr0hn/ai-lockfile"
 keywords = ["ai", "agents", "lockfile", "mcp", "ci"]
 categories = ["command-line-utilities", "development-tools"]
 exclude = ["target", "tests/fixtures"]
 
 [[bin]]
-name = "agent-lock"
+name = "ai-lockfile"
 path = "src/main.rs"
 
 [dependencies]

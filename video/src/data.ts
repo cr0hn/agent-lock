@@ -1,6 +1,6 @@
 // Real output captured with the release build (`cargo build --release`), run on a copy of
 // tests/fixtures/py-project. Lines are verbatim; the `verify` detail lines of the model
-// entries are kept, nothing else is trimmed. `agent-lock verify` exited 1, then 0.
+// entries are kept, nothing else is trimmed. `ai-lockfile verify` exited 1, then 0.
 export const GENERATE = 'wrote ./ai.lock: 4 components, 6 models, 1 guardrails, 3 MCP servers, 1 tools';
 
 // Edit made with sed on src/agents.py (lines taken from `git diff --no-index`).
@@ -17,5 +17,5 @@ export const VERIFY_FAIL: string[] = [
   '~ guardrail bedrock-guardrails gr-support',
   '    version: "2" -> "3"',
 ];
-export const MISMATCH = './ai.lock does not match the project. Review the changes, run `agent-lock generate` and commit ai.lock.';
+export const MISMATCH = './ai.lock does not match the project. Review the changes, run `ai-lockfile generate` and commit ai.lock.';
 export const MATCH = './ai.lock matches the project';

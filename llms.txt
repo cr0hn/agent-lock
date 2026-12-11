@@ -1,15 +1,15 @@
-# agent-lock
+# ai-lockfile
 
-> Rust CLI that statically scans Python and TypeScript/JavaScript projects (never runs them) and writes `ai.lock`, a deterministic TOML lockfile of everything AI and agents: frameworks and provider SDKs with resolved versions, models (pinned, alias or dynamic), guardrails, inference settings, endpoints, provider env var names, tools with parameters, MCP servers, inline prompts, prompt files, skills and agent instruction files. A build then runs `agent-lock verify` to check the code still matches.
+> Rust CLI that statically scans Python and TypeScript/JavaScript projects (never runs them) and writes `ai.lock`, a deterministic TOML lockfile of everything AI and agents: frameworks and provider SDKs with resolved versions, models (pinned, alias or dynamic), guardrails, inference settings, endpoints, provider env var names, tools with parameters, MCP servers, inline prompts, prompt files, skills and agent instruction files. A build then runs `ai-lockfile verify` to check the code still matches.
 
 ## Commands
 
-- `agent-lock generate [--root DIR] [-l FILE] [--include-tests|--exclude-tests]`: scan and write `ai.lock`. Test code (`test`/`tests`/`__tests__`/`fixtures`/`e2e`/`spec` directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`) is skipped unless `--include-tests`; the choice is recorded in `ai.lock` (`include-tests = true`), kept by later `generate` runs unless `--exclude-tests`, and `verify` and `diff` read it from the lock.
-- `agent-lock verify [--require POLICIES] [--format text|json]`: exit 0 match, 1 differences (printed), 2 error or failed policy. Never writes.
-- `agent-lock diff` (lock vs project) or `agent-lock diff OLD NEW` (two lockfiles, needs nothing else).
-- `agent-lock audit [--require POLICIES]`: pinned vs alias vs dynamic models, unpinned MCP servers, components without locked versions, guardrails.
-- `agent-lock export [-o FILE]`: CycloneDX 1.6 JSON.
-- `agent-lock rules`: frameworks, SDKs, model families and guardrails this build detects.
+- `ai-lockfile generate [--root DIR] [-l FILE] [--include-tests|--exclude-tests]`: scan and write `ai.lock`. Test code (`test`/`tests`/`__tests__`/`fixtures`/`e2e`/`spec` directories, `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`) is skipped unless `--include-tests`; the choice is recorded in `ai.lock` (`include-tests = true`), kept by later `generate` runs unless `--exclude-tests`, and `verify` and `diff` read it from the lock.
+- `ai-lockfile verify [--require POLICIES] [--format text|json]`: exit 0 match, 1 differences (printed), 2 error or failed policy. Never writes.
+- `ai-lockfile diff` (lock vs project) or `ai-lockfile diff OLD NEW` (two lockfiles, needs nothing else).
+- `ai-lockfile audit [--require POLICIES]`: pinned vs alias vs dynamic models, unpinned MCP servers, components without locked versions, guardrails.
+- `ai-lockfile export [-o FILE]`: CycloneDX 1.6 JSON.
+- `ai-lockfile rules`: frameworks, SDKs, model families and guardrails this build detects.
 - Policies: `pinned-models`, `pinned-mcp`, `resolved-versions`, `guardrails`.
 
 ## Purpose
@@ -18,15 +18,15 @@
 
 ## Typical use
 
-1. `agent-lock generate`, commit `ai.lock`.
-2. Build/CI step: `agent-lock verify --require resolved-versions` (pin the agent-lock version; new rules make verify fail until you regenerate).
-3. On an intended change: read the diff, `agent-lock generate`, commit `ai.lock` with the change.
+1. `ai-lockfile generate`, commit `ai.lock`.
+2. Build/CI step: `ai-lockfile verify --require resolved-versions` (pin the ai-lockfile version; new rules make verify fail until you regenerate).
+3. On an intended change: read the diff, `ai-lockfile generate`, commit `ai.lock` with the change.
 
 ## Facts to rely on
 
 - Never reads `.env` files with values, never stores prompt text, strips URL credentials and query strings, redacts credential-like command arguments.
 - Paths are relative and `/`-separated; line endings are normalized before hashing; no timestamps.
-- `rules` in `ai.lock` is the SHA-256 of the embedded rules; a different agent-lock version reports "Detection rules changed".
+- `rules` in `ai.lock` is the SHA-256 of the embedded rules; a different ai-lockfile version reports "Detection rules changed".
 - Detection is regex over comment-free source: it records literals, not values computed at runtime.
 
 ## Docs

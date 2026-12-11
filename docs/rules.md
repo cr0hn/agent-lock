@@ -2,7 +2,7 @@
 
 Rules live in `rules/*.toml`, are embedded in the binary at build time, and every rule
 carries examples that `cargo test` checks (`examples` must match, `counter_examples` must
-not). `agent-lock rules` lists what the current build detects. The SHA-256 of all rule files
+not). `ai-lockfile rules` lists what the current build detects. The SHA-256 of all rule files
 is written to `ai.lock` as `rules`.
 
 | File | Contents |

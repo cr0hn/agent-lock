@@ -9,7 +9,7 @@ fn generate(files: &[(&str, &str)]) -> String {
     for (name, body) in files {
         fs::write(dir.path().join(name), body).unwrap();
     }
-    Command::cargo_bin("agent-lock")
+    Command::cargo_bin("ai-lockfile")
         .unwrap()
         .current_dir(dir.path())
         .arg("generate")

@@ -1,15 +1,15 @@
-//! `agent-lock` command line.
+//! `ai-lockfile` command line.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use agent_lock::audit::{self, Requirement};
-use agent_lock::diff::{self, Report};
-use agent_lock::lock::{DEFAULT_LOCK_PATH, write_atomic};
-use agent_lock::rules::Ecosystem;
-use agent_lock::{Lock, Result, RuleSet, cyclonedx, scan};
+use ai_lockfile::audit::{self, Requirement};
+use ai_lockfile::diff::{self, Report};
+use ai_lockfile::lock::{DEFAULT_LOCK_PATH, write_atomic};
+use ai_lockfile::rules::Ecosystem;
+use ai_lockfile::{Lock, Result, RuleSet, cyclonedx, scan};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// Lockfile for the AI and agent side of a project: frameworks, provider SDKs, models,
@@ -150,7 +150,7 @@ enum OutputFormat {
     Json,
 }
 
-/// Writes to stdout. A closed pipe (`agent-lock audit | head`) is not an error:
+/// Writes to stdout. A closed pipe (`ai-lockfile audit | head`) is not an error:
 /// the exit code already decided is kept. Other write errors are reported on stderr.
 fn out(s: &str) {
     if let Err(e) = std::io::stdout().lock().write_all(s.as_bytes())
@@ -257,7 +257,7 @@ fn run(command: Command) -> Result<ExitCode> {
             } else {
                 if text {
                     out(&format!(
-                        "\n{} does not match the project. Review the changes, run `agent-lock generate` and commit ai.lock.\n",
+                        "\n{} does not match the project. Review the changes, run `ai-lockfile generate` and commit ai.lock.\n",
                         path.display()
                     ));
                 }

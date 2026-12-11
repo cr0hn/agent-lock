@@ -6,7 +6,7 @@ use assert_cmd::Command;
 use tempfile::TempDir;
 
 fn run(dir: &TempDir, args: &[&str]) -> assert_cmd::assert::Assert {
-    Command::cargo_bin("agent-lock")
+    Command::cargo_bin("ai-lockfile")
         .unwrap()
         .current_dir(dir.path())
         .args(args)

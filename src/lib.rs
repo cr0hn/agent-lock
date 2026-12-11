@@ -1,4 +1,4 @@
-//! `agent-lock` scans Python and TypeScript projects for everything related to AI and
+//! `ai-lockfile` scans Python and TypeScript projects for everything related to AI and
 //! agents (frameworks, provider SDKs, models, guardrails, settings, tools, MCP servers,
 //! prompts, skills) and records it in `ai.lock`, a lockfile that a build can verify.
 //!

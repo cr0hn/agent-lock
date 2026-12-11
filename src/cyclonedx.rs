@@ -17,7 +17,7 @@ fn purl(eco: Ecosystem, name: &str, version: &str) -> String {
 }
 
 fn prop(name: &str, value: &str) -> Value {
-    json!({"name": format!("agent-lock:{name}"), "value": value})
+    json!({"name": format!("ai-lockfile:{name}"), "value": value})
 }
 
 /// `base`, or `base#2`, `base#3`... when a component already uses it.
@@ -119,7 +119,7 @@ pub fn export(lock: &Lock) -> Value {
         "metadata": {
             "tools": {"components": [{
                 "type": "application",
-                "name": "agent-lock",
+                "name": "ai-lockfile",
                 "version": env!("CARGO_PKG_VERSION"),
             }]},
         },
