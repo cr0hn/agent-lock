@@ -375,8 +375,9 @@ checks. To add one, see [docs/rules.md](docs/rules.md).
 Planned, in order: install without Rust through `uvx`/`pipx` and `npx` (the packages are
 built, not yet published); **enforce the lock at runtime** with a small library the application calls before using a
 model, guardrail or MCP server, so `ai.lock` is not only checked in the build but respected in
-production; update one item at a time; monorepos and more languages. Details in
-[`ROADMAP.md`](ROADMAP.md).
+production; update one item at a time; monorepos and more languages. [`ROADMAP.md`](ROADMAP.md)
+also lists the known limitations found while testing (names known only at runtime, values
+across files, LiteLLM global settings, untested platforms) so they can be removed one by one.
 
 ## If you are an LLM, start here
 
