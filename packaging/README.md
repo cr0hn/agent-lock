@@ -1,6 +1,6 @@
 # Packaging (PyPI and npm, no Rust needed for users)
 
-Status: the packages are built and checked locally but not published to PyPI or npm.
+Status: 0.1.0 is on PyPI. On npm the five packages were uploaded and wait for approval (staged publishing); `ai-lockfile-win32-x64` was rejected by npm's spam filter and is not published.
 
 Package name on both registries: `ai-lockfile`. The installed command is the
 `[[bin]] name` of the root `Cargo.toml`; scripts read it, nothing is hardcoded.

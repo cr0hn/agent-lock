@@ -11,7 +11,7 @@
 - `ai-lockfile export [-o FILE]`: CycloneDX 1.6 JSON.
 - `ai-lockfile rules`: frameworks, SDKs, model families and guardrails this build detects.
 - All commands except `rules` take `--root DIR` (default `.`) and `-l FILE` (default `ai.lock` in the root).
-- Install: today only with Rust (`cargo install --locked --git https://github.com/cr0hn/ai-lockfile ai-lockfile`). PyPI and npm packages are built but not published.
+- Install: `uvx ai-lockfile` or `pipx install ai-lockfile` (PyPI, prebuilt binaries for macOS, Linux and Windows), or with Rust: `cargo install --locked --git https://github.com/cr0hn/ai-lockfile ai-lockfile`. npm (`npx ai-lockfile`) is pending.
 - Policies: `pinned-models`, `pinned-mcp`, `resolved-versions`, `guardrails`.
 
 ## Purpose

@@ -148,19 +148,21 @@ declared range only, and an upgrade inside that range is not seen. Use
 
 ## Install
 
-Nothing is published yet. Today, build it with Rust (1.88 or newer):
+Prebuilt binaries, no Rust needed (macOS arm64 and x86_64, Linux x86_64 and arm64 with
+glibc or musl, Windows x86_64):
+
+```console
+$ uvx ai-lockfile --version          # run without installing
+$ pipx install ai-lockfile           # or: uv tool install ai-lockfile / pip install ai-lockfile
+```
+
+npm (`npx ai-lockfile`): pending, the packages are uploaded but not live yet.
+
+From source, with Rust 1.88 or newer:
 
 ```console
 $ cargo install --locked --git https://github.com/cr0hn/ai-lockfile ai-lockfile
 $ cargo install --locked --path .       # or, from a checkout
-```
-
-Coming soon (the packages are built but not yet published to PyPI or npm):
-
-```console
-$ uvx ai-lockfile
-$ pipx install ai-lockfile
-$ npx ai-lockfile
 ```
 
 Windows: `cargo install` works the same. To cross-compile a Windows executable from
@@ -401,8 +403,7 @@ checks. To add one, see [docs/rules.md](docs/rules.md).
 
 ## Roadmap
 
-Planned, in order: install without Rust through `uvx`/`pipx` and `npx` (the packages are
-built, not yet published); **enforce the lock at runtime** with a small library the application calls before using a
+Planned, in order: **enforce the lock at runtime** with a small library the application calls before using a
 model, guardrail or MCP server, so `ai.lock` is not only checked in the build but respected in
 production; update one item at a time; monorepos and more languages. [`ROADMAP.md`](ROADMAP.md)
 also lists the known limitations found while testing (names known only at runtime, values

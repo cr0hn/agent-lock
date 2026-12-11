@@ -4,10 +4,9 @@ Where `ai-lockfile` is going. Items are removed from here when they ship.
 
 ## In progress
 
-- **Install without Rust.** The packages are built (see `packaging/README.md`) but not published to
-  PyPI or npm yet. Publish the binary as a Python package (`uvx ai-lockfile`,
-  `pipx install ai-lockfile`) and as an npm package (`npx ai-lockfile`), one prebuilt binary per
-  platform, the way Ruff, uv, esbuild and Biome are distributed.
+- **npm.** The PyPI package is live. The npm packages are uploaded and waiting for approval;
+  the Windows npm package (`ai-lockfile-win32-x64`) was rejected by npm's spam filter and needs a
+  new name or a support request.
 
 ## Next
 
