@@ -3,6 +3,8 @@
 
 # ai-lockfile
 
+**Know exactly which models, tools, MCP servers and prompts your AI project uses, and stop any change to them from reaching production unnoticed.**
+
 `ai.lock`: a lockfile for the AI side of Python and TypeScript projects, checked in the build.
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-4db5ff.svg)](#license)
@@ -13,35 +15,63 @@
 ---
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/cr0hn/ai-lockfile/master/assets/demo.gif" alt="ai-lockfile generating ai.lock and failing the build when the code changes" width="760">
-</p>
+  <img src="https://raw.githubuserconte### What a lockfile gives you
 
-ai-lockfile reads a project and writes `ai.lock`, a deterministic TOML file with
-everything AI and agents in it: frameworks and provider SDKs with their resolved
-versions, models, guardrails, inference settings, tools and their parameters, MCP
-servers, prompts and instruction files, from source code and from known AI config
-files (LiteLLM, CrewAI, promptfoo, Continue and others). You commit it. In every build,
-`ai-lockfile verify` fails when the code no longer matches it and prints what
+A lockfile is a file, committed next to the code, that records exactly what a
+project depends on. `uv.lock`, `poetry.lock`, `package-lock.json` and `Cargo.lock`
+are the usual examples. Teams use them because they give four things:
+
+- **The same project everywhere.** Your laptop, CI and production run the same
+  versions, so "it works on my machine" stops being a mystery.
+- **No change by accident.** If something no longer matches the lockfile, the
+  build fails. Nothing moves until someone updates the lockfile on purpose.
+- **Changes you can review.** An upgrade shows up as a diff of the lockfile in the
+  commit or pull request, so a reviewer sees it and decides.
+- **History.** `git log` on the lockfile tells you when each dependency changed,
+  in which commit and why, and lets you go back.
+
+### What `ai.lock` adds
+
+A package lockfile only knows about packages. What decides how an AI application
+behaves is somewhere else: the model it calls, whether that model is a fixed
+snapshot or an alias the provider can repoint, the guardrails, the temperature,
+the tools an agent can call, the MCP servers it starts and the prompts it reads.
+Today any of these can change in a commit that looks unrelated, and nothing stops
+the build.
+
+`ai.lock` brings the four benefits above to that part of the project:
+
+- **One inventory.** A single readable file lists every framework and SDK with
+  its version, every model, guardrail, inference setting, tool with its
+  parameters, MCP server, prompt and instruction file. When someone asks "which
+  models do we use, and where?", the answer is in the repo.
+- **Silent changes become failed builds.** A model swapped, a guardrail removed, a
+  new tool that can read customer data, a new MCP server: `ai-lockfile verify`
+  fails and prints what changed.
+- **Reviewable AI changes.** Accepting the change means regenerating `ai.lock` and
+  committing it, so the pull request shows "model gpt-4o-2024-08-06 -> gpt-4o",
+  not just a code diff someone has to read closely.
+- **An audit trail.** The git history of `ai.lock` is the history of how the AI
+  side of the project changed. It also exports to a CycloneDX AI bill of
+  materials, and policies such as "only pinned models" can be enforced in CI.
+
+### How it works
+
+ai-lockfile reads the source code, the package lockfiles and known AI config
+files (LiteLLM, CrewAI, promptfoo, Continue and others), and writes `ai.lock`, a
+deterministic TOML file. You commit it. In every build, `ai-lockfile verify`
+checks the project against it.
+
+It is a single Rust binary. It needs no network, no account and no LLM, it never
+runs the code it scans, and it never stores secret values.
+
+r matches it and prints what
 changed. It is a single Rust binary that needs no network, no account and no LLM,
 and it never runs the code it scans.
 
-## Why this exists
+## The workflow
 
-Every ecosystem has a lockfile. `uv.lock`, `poetry.lock`, `package-lock.json` and
-`Cargo.lock` record the exact version of each dependency, and the build fails when
-the project no longer matches. Nothing changes until someone regenerates the lock
-on purpose.
-
-The AI side of a project has no lockfile, and it is the part that changes most
-silently. Its behaviour depends on more than package versions: which models it
-calls and whether they are fixed snapshots or aliases the provider can repoint,
-which guardrails are on and at which version, the temperature and token limits,
-which tools the agent can call and with which parameters, which MCP servers it
-launches, and the prompts and instruction files it reads. Any of these can change
-in a commit that looks unrelated, and nothing stops the build.
-
-`ai.lock` versions all of that the same way a package lockfile versions
-dependencies, whatever the language:
+The same as with any package lockfile, whatever the language:
 
 - `ai-lockfile generate` writes it; you commit it.
 - `ai-lockfile verify` runs in every build. If the code or the dependencies no
