@@ -3,11 +3,11 @@
 
 # ai-lockfile
 
-`ai.lock`: the missing lockfile for the AI side of a Python or TypeScript project.
+`ai.lock`: a lockfile for the AI side of Python and TypeScript projects, checked in the build.
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-4db5ff.svg)](#license)
 
-[Install](#install) · [First lock](#first-lock) · [Every build](#run-it-in-every-build) · [What it records](#what-it-records-and-what-it-does-not) · [How good is it](#how-good-is-it) · [Frameworks](#supported-frameworks-and-sdks) · [Privacy](#privacy-and-secrets)
+[Install](#install) · [First lock](#first-lock) · [Every build](#run-it-in-every-build) · [What it records](#what-it-records-and-what-it-does-not) · [How good is it](#how-good-is-it) · [Frameworks](#supported-frameworks-and-sdks) · [Privacy](#privacy-and-secrets) · [Support](#support)
 </div>
 
 ---
@@ -393,6 +393,13 @@ $ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 Layout: `rules` (rule loading and self-check), `lexer` (comments and literals),
 `packages` (manifests and lockfiles), `config` (known AI config files), `scan` (walks and applies rules), `lock`
 (format, atomic write), `diff`, `audit`, `cyclonedx`, `main` (CLI).
+
+## Support
+
+Need help keeping control of the models, tools and agents your company ships, or bringing
+ai-lockfile into your build process? I offer consulting and professional support:
+[me@danielalfocea.com](mailto:me@danielalfocea.com?subject=ai-lockfile%20support) ·
+[LinkedIn](https://www.linkedin.com/in/garciagarciadaniel/)
 
 ## License
 
