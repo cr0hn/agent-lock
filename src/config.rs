@@ -11,7 +11,7 @@ use serde::Deserialize as _;
 use serde_json::Value;
 
 use crate::lock::Mcp;
-use crate::scan::{join_command, mcp_entry, parse_jsonc};
+use crate::scan::{join_command, looks_like_secret, mcp_entry, parse_jsonc};
 
 /// A model id found in a config key.
 pub(crate) struct ModelRef {
@@ -46,24 +46,40 @@ pub(crate) fn env_ref(s: &str) -> Option<&str> {
         .flatten()
 }
 
-fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && !s.starts_with(|c: char| c.is_ascii_digit())
+/// An environment variable NAME: an identifier that does not look like a key or token.
+pub(crate) fn valid_name(s: &str) -> bool {
+    let mixed = s.bytes().any(|b| b.is_ascii_digit())
+        && s.bytes().any(|b| b.is_ascii_lowercase())
+        && s.bytes().any(|b| b.is_ascii_uppercase());
+    let secretish = looks_like_secret(s) || (s.len() >= 32 && mixed);
+    let bad_start = s.starts_with(|c: char| c.is_ascii_digit());
+    !(s.is_empty() || s.len() > 64 || secretish || bad_start)
         && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Names of every `os.environ/X` and `${X}` reference anywhere in the document.
-fn refs(v: &Value, out: &mut BTreeSet<String>) {
+/// Whether a key holds a credential, endpoint or model, the only places a reference counts.
+fn ref_key(k: &str) -> bool {
+    let k = k.to_lowercase();
+    [
+        "key", "token", "secret", "password", "url", "base", "endpoint", "model",
+    ]
+    .iter()
+    .any(|w| k.contains(w))
+}
+
+/// Names of `os.environ/X` and `${X}` references in values under credential, endpoint or
+/// model keys. Other strings (hook commands, prompts) mention `${HOME}` and the like.
+fn refs(v: &Value, under_key: bool, out: &mut BTreeSet<String>) {
     match v {
-        Value::String(s) => {
+        Value::String(s) if under_key => {
             for c in ENV_REF.captures_iter(s) {
                 if let Some(m) = c.get(1).or_else(|| c.get(2)) {
                     out.insert(m.as_str().to_owned());
                 }
             }
         }
-        Value::Array(a) => a.iter().for_each(|x| refs(x, out)),
-        Value::Object(o) => o.values().for_each(|x| refs(x, out)),
+        Value::Array(a) => a.iter().for_each(|x| refs(x, under_key, out)),
+        Value::Object(o) => o.iter().for_each(|(k, x)| refs(x, ref_key(k), out)),
         _ => {}
     }
 }
@@ -79,8 +95,44 @@ pub(crate) fn litellm_candidate(name: &str) -> bool {
         || (name.starts_with("litellm") && (name.ends_with(".yaml") || name.ends_with(".yml")))
 }
 
+/// Largest YAML config read; the parser is quadratic on deep nesting.
+const MAX_YAML_BYTES: usize = 256 * 1024;
+const MAX_NESTING: usize = 64;
+
+/// Cheap prescan: bracket depth, indentation and `- - -` chains beyond [`MAX_NESTING`].
+fn too_deep(text: &str) -> bool {
+    let mut depth = 0usize;
+    for line in text.lines() {
+        let body = line.trim_start_matches(' ');
+        let mut rest = body;
+        let mut dashes = 0;
+        while let Some(r) = rest.strip_prefix("- ") {
+            dashes += 1;
+            rest = r.trim_start_matches(' ');
+        }
+        if line.len() - body.len() > 2 * MAX_NESTING || dashes > MAX_NESTING {
+            return true;
+        }
+        for c in line.chars() {
+            match c {
+                '[' | '{' => depth += 1,
+                ']' | '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth > MAX_NESTING {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn load(rel: &str, text: &str) -> Option<Value> {
     let doc = if rel.ends_with(".yaml") || rel.ends_with(".yml") {
+        if text.len() > MAX_YAML_BYTES || too_deep(text) {
+            eprintln!("warning: skipped AI config {rel}: too large or too deeply nested");
+            return None;
+        }
         // First document only: templates often end with a stray `---`.
         serde_yaml_ng::Deserializer::from_str(text)
             .next()
@@ -124,15 +176,19 @@ pub(crate) fn parse(rel: &str, text: &str) -> Option<Facts> {
     } else {
         return None;
     };
+    // A generic `config.yaml` is LiteLLM only when it has the proxy's `model_list`; sniff the
+    // text first so a Helm template or any other config.yaml neither parses nor warns.
+    if sniff && !text.contains("model_list") {
+        return None;
+    }
     let doc = load(rel, text)?;
-    // A generic `config.yaml` is LiteLLM only when it has the proxy's `model_list`.
     if sniff && !doc.get("model_list").is_some_and(Value::is_array) {
         return None;
     }
     let mut f = Facts::default();
     kind(&doc, rel, &mut f);
     let mut names = BTreeSet::new();
-    refs(&doc, &mut names);
+    refs(&doc, false, &mut names);
     f.env.extend(names);
     f.env.retain(|n| valid_name(n));
     Some(f)
@@ -146,6 +202,23 @@ fn str_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 }
 
 fn model(f: &mut Facts, raw: &str, provider: Option<&str>, id: &str) {
+    // `$NAME` as a whole value is an env reference, like `${NAME}`.
+    if let Some(n) = raw.strip_prefix('$').filter(|n| valid_name(n)) {
+        return model(f, &format!("${{{n}}}"), provider, id);
+    }
+    // Template placeholders (`__X__`, `{{ x }}`, `<x>`, `%(x)s`, other `$...`) are not models.
+    let placeholder = (raw.starts_with("__") && raw.ends_with("__"))
+        || raw.contains("{{")
+        || raw.starts_with('<')
+        || raw.contains("%(")
+        || (raw.starts_with('$') && env_ref(raw).is_none());
+    if placeholder {
+        return;
+    }
+    // A model id has no whitespace and is not a key (`Bearer X`, `sk-...`): skip, never store.
+    if raw.contains(char::is_whitespace) || raw.split(['/', ':']).any(looks_like_secret) {
+        return;
+    }
     f.models.push(ModelRef {
         raw: raw.to_owned(),
         provider: provider.map(str::to_owned),
@@ -291,19 +364,23 @@ fn continue_dev(doc: &Value, rel: &str, f: &mut Facts) {
         .flatten()
         .filter_map(|s| s.get("transport").map(|t| (s, t)));
     for (outer, s) in servers.chain(legacy) {
-        let Some(cmd) = str_of(s, "command") else {
-            continue;
-        };
-        let command = join_command(cmd, strings(s.get("args")));
-        let name = str_of(outer, "name").unwrap_or(cmd);
-        f.mcp.push(mcp_entry(
-            rel,
-            name,
-            Some(command),
-            None,
-            None,
-            keys(s.get("env")).collect(),
-        ));
+        let env = keys(s.get("env")).collect();
+        if let Some(cmd) = str_of(s, "command") {
+            let command = join_command(cmd, strings(s.get("args")));
+            let name = str_of(outer, "name").unwrap_or(cmd);
+            f.mcp
+                .push(mcp_entry(rel, name, Some(command), None, None, env));
+        } else if let Some(url) = str_of(s, "url") {
+            let name = str_of(outer, "name").unwrap_or("mcp");
+            f.mcp.push(mcp_entry(
+                rel,
+                name,
+                None,
+                Some(url),
+                str_of(s, "type"),
+                env,
+            ));
+        }
     }
 }
 
@@ -607,5 +684,77 @@ mod tests {
         assert_eq!(f.settings.len(), 0);
         assert_eq!(env_ref("os.environ/X"), Some("X"));
         assert_eq!(env_ref("gpt-4o"), None);
+    }
+
+    #[test]
+    fn env_names_that_look_like_secrets_are_dropped() {
+        assert!(valid_name("OPENAI_API_KEY") && !valid_name("hf_token_name"));
+        assert!(!valid_name("sk_abc123") && !valid_name("ghp_abc") && !valid_name("sk-LITERAL2"));
+        assert!(!valid_name("aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gH3jK"));
+        let f = facts(
+            ".codex/config.toml",
+            "[mcp_servers.a]\nurl = \"https://x.io/mcp\"\nbearer_token_env_var = \"sk_LITERAL2\"\n",
+        );
+        assert!(f.mcp[0].env.is_empty() && f.env.is_empty());
+    }
+
+    #[test]
+    fn refs_only_under_credential_endpoint_or_model_keys() {
+        let f = facts(
+            ".claude/settings.json",
+            r#"{"hooks": {"command": "cd ${HOME}"}, "env": {"X_KEY": "${REAL_KEY}"}}"#,
+        );
+        assert!(!f.env.contains("HOME") && f.env.contains("REAL_KEY"));
+    }
+
+    #[test]
+    fn bad_model_ids_are_skipped() {
+        for m in ["Bearer SECRETTOKEN", "sk-abc123", "openai/sk-abc"] {
+            let f = facts(".aider.conf.yml", &format!("model: \"{m}\"\n"));
+            assert!(f.models.is_empty(), "{m}");
+        }
+    }
+
+    #[test]
+    fn deep_or_huge_yaml_is_skipped_fast() {
+        let deep = format!("k: {}{}\n", "[".repeat(100_000), "]".repeat(100_000));
+        assert!(parse(".aider.conf.yml", &deep).is_none());
+        let chain = format!("{}1\n", "- ".repeat(100));
+        assert!(too_deep(&chain));
+        let big = format!("model: x\n#{}\n", "a".repeat(300 * 1024));
+        assert!(parse(".aider.conf.yml", &big).is_none());
+        assert!(!too_deep("a:\n  b: [1, {c: 2}]\n"));
+    }
+
+    #[test]
+    fn placeholder_models_are_skipped_and_dollar_name_is_an_env_ref() {
+        for m in [
+            "__HERMES_UPSTREAM_MODEL__",
+            "{{x}}",
+            "<model>",
+            "%(m)s",
+            "${a b}x$",
+        ] {
+            let f = facts(".aider.conf.yml", &format!("model: \"{m}\"\n"));
+            assert!(f.models.is_empty(), "{m}");
+        }
+        let f = facts(".aider.conf.yml", "model: $MODEL_ID\n");
+        assert_eq!(f.models[0].raw, "${MODEL_ID}");
+    }
+
+    #[test]
+    fn helm_config_yaml_is_not_parsed() {
+        assert!(parse("chart/config.yaml", "a: {{ .Values.x }\n").is_none());
+    }
+
+    #[test]
+    fn continue_remote_mcp_without_command() {
+        let f = facts(
+            ".continue/config.yaml",
+            "mcpServers:\n  - name: web\n    type: sse\n    url: https://u:p@h.io/sse?k=1\n",
+        );
+        let m = &f.mcp[0];
+        assert_eq!(m.url.as_deref(), Some("https://h.io/sse"));
+        assert_eq!(m.transport.as_deref(), Some("sse"));
     }
 }

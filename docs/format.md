@@ -96,9 +96,22 @@ headers, `master_key`, env values), is never read, so no secret value can reach 
 Model ids go through the same rules as code (provider, `pinned`/`alias`); an id the rules do not
 know keeps the provider the format states, else `unknown`, with status `alias`. A model value that
 is a reference (`os.environ/X`, `${X}`) is `dynamic` with id `env:X`. In every file, each
-`os.environ/X` and `${X}` reference in a value becomes an `[[env]]` entry (name only; a
-`${X:-default}` default is dropped); a name no rule ties to a provider gets provider `unknown`.
-Endpoints are sanitized like code endpoints.
+`os.environ/X` and `${X}` reference in a value under a credential, endpoint or model key (a key
+containing `key`, `token`, `secret`, `password`, `url`, `base`, `endpoint` or `model`) becomes an
+`[[env]]` entry (name only; a `${X:-default}` default is dropped); references elsewhere (hook
+commands, prompts) are ignored. A name no rule ties to a provider gets provider `unknown`.
+Endpoints are sanitized like code endpoints, with or without a scheme (`user:pw@host/v1` becomes
+`host/v1`).
+
+Never stored: a model id with whitespace or a key-like prefix (`Bearer X`, `sk-...`, `ghp_...`) or a template placeholder (`__X__`, `{{ x }}`, `<x>`, `%(x)s`; a whole-value `$NAME` is recorded as `env:NAME`); an
+environment variable name that is not a plain identifier or looks like a key (`sk_...`, a long
+mixed-case token), including `bearer_token_env_var`, `env_keys` and `env` names of MCP servers.
+Continue `mcpServers` entries with `url` and no `command` are recorded as remote MCP servers
+(`type` as transport, url sanitized).
+
+Limits: a YAML config over 256 KB, or nested deeper than 64 levels (brackets, indentation or
+`- - -` chains), is skipped with a warning, because the YAML parser is quadratic on deep nesting.
+A generic `config.yaml` is only parsed when its text contains `model_list`.
 
 | File | Keys read | Doc |
 |---|---|---|

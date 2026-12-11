@@ -164,3 +164,89 @@ fn generic_config_yaml_is_read_only_when_it_is_a_litellm_proxy_config() {
     assert_eq!(paths, ["config.yaml"]);
     assert_eq!(rows(&lock, "model").len(), 1);
 }
+
+fn lock_of(files: &[(&str, &str)]) -> (String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, body) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    let out = run(dir.path(), "generate").success().get_output().clone();
+    let lock = fs::read_to_string(dir.path().join("ai.lock")).unwrap();
+    (lock, String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+#[test]
+fn credentials_in_urls_and_env_names_never_reach_the_lock() {
+    let (lock, _) = lock_of(&[
+        (
+            ".continue/config.yaml",
+            "models:\n  - model: gpt-4o\n    provider: openai\n    apiBase: user:PWLEAK@proxy.example.com:8080/v1\n",
+        ),
+        (
+            ".codex/config.toml",
+            "[mcp_servers.a]\nurl = \"https://x.io/mcp\"\nbearer_token_env_var = \"sk-LITERAL2\"\n",
+        ),
+        (
+            "goose/config.yaml",
+            "extensions:\n  g:\n    type: stdio\n    cmd: npx\n    env_keys: [sk_LITERAL3]\n",
+        ),
+    ]);
+    for leak in ["PWLEAK", "LITERAL2", "LITERAL3"] {
+        assert!(!lock.contains(leak), "{leak} leaked:\n{lock}");
+    }
+    assert!(lock.contains("proxy.example.com:8080/v1"));
+}
+
+#[test]
+fn helm_config_yaml_does_not_warn() {
+    let (_, err) = lock_of(&[("config.yaml", "name: {{ .Values.name }}\nport: 80\n")]);
+    assert!(!err.contains("not valid"), "{err}");
+}
+
+#[test]
+fn only_credential_keys_give_env_refs_and_bad_models_are_skipped() {
+    let (lock, _) = lock_of(&[
+        (
+            ".claude/settings.json",
+            r#"{"model": "Bearer SECRETTOKEN", "hooks": {"command": "cd ${HOME}"}}"#,
+        ),
+        (
+            "OAI_CONFIG_LIST",
+            r#"[{"model": "gpt-4o", "api_key": "${REAL_KEY}"}]"#,
+        ),
+        (
+            "litellm_config.yaml",
+            "model_list:\n  - litellm_params:\n      model: __HERMES_UPSTREAM_MODEL__\n  - litellm_params:\n      model: $DYN_MODEL\n",
+        ),
+    ]);
+    assert!(!lock.contains("HERMES"), "{lock}");
+    assert!(lock.contains("env:DYN_MODEL"), "{lock}");
+    assert!(!lock.contains("HOME"), "{lock}");
+    assert!(!lock.contains("SECRETTOKEN"), "{lock}");
+    assert!(lock.contains("REAL_KEY"), "{lock}");
+}
+
+#[test]
+fn continue_remote_mcp_server_is_recorded() {
+    let (lock, _) = lock_of(&[(
+        ".continue/config.yaml",
+        "mcpServers:\n  - name: web\n    type: sse\n    url: https://u:p@h.io/sse\n",
+    )]);
+    assert!(lock.contains("url = \"https://h.io/sse\""), "{lock}");
+    assert!(lock.contains("transport = \"sse\""), "{lock}");
+}
+
+#[test]
+fn huge_or_deeply_nested_yaml_is_skipped_quickly_with_a_warning() {
+    let deep = format!("k: {}{}\n", "[".repeat(100_000), "]".repeat(100_000));
+    let start = std::time::Instant::now();
+    let (_, err) = lock_of(&[(".aider.conf.yml", &deep)]);
+    assert!(start.elapsed().as_secs() < 5, "too slow");
+    assert!(err.contains("too large or too deeply nested"), "{err}");
+    let big = format!("model: gpt-4o\n# {}\n", "a".repeat(300 * 1024));
+    let (lock, err) = lock_of(&[(".aider.conf.yml", &big)]);
+    assert!(err.contains("too large"), "{err}");
+    assert!(!lock.contains("[[model]]"), "{lock}");
+}

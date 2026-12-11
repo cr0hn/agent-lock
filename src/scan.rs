@@ -882,7 +882,15 @@ fn settings(acc: &mut Acc, rules: &RuleSet, rel: &str, lexed: &Lexed, lang: Lang
 #[must_use]
 pub fn sanitize_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
-        return url.split(['?', '#']).next().unwrap_or(url).to_owned();
+        // No scheme (`user:pw@proxy:8080/v1`): user info still goes, up to the last `@`.
+        let (authority, tail) = url.split_at(url.find('/').unwrap_or(url.len()));
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let clean = format!("{host}{tail}");
+        return clean
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .to_owned();
     };
     // User info goes first: a password may itself contain `#` or `?`.
     let (authority, tail) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
@@ -949,7 +957,7 @@ fn has_secret_fragment(arg: &str) -> bool {
         .any(|k| a.contains(k))
 }
 
-fn looks_like_secret(arg: &str) -> bool {
+pub(crate) fn looks_like_secret(arg: &str) -> bool {
     [
         "sk-",
         "sk_",
@@ -1332,6 +1340,7 @@ pub(crate) fn mcp_entry(
         }
     });
     let (package, version) = command.as_deref().map(launch_package).unwrap_or_default();
+    env.retain(|n| crate::config::valid_name(n));
     env.sort();
     env.dedup();
     Mcp {
@@ -2307,6 +2316,11 @@ mod tests {
             "git+https://github.com/o/r"
         );
         assert_eq!(sanitize_url("https://h/@scope/pkg"), "https://h/@scope/pkg");
+        assert_eq!(
+            sanitize_url("user:pw@proxy.example.com:8080/v1?k=1"),
+            "proxy.example.com:8080/v1"
+        );
+        assert_eq!(sanitize_url("proxy.io/@scope/p"), "proxy.io/@scope/p");
     }
 
     #[test]
