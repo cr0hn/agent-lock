@@ -1,0 +1,30 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ai-lockfile"
+dynamic = ["version"]  # read from the root Cargo.toml
+description = "ai.lock: a lockfile for the AI side of Python and TypeScript projects, checked in the build (installs the ai-lockfile command)"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.8"
+keywords = ["ai", "agents", "lockfile", "mcp", "ci"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Rust",
+  "Topic :: Software Development :: Build Tools",
+]
+
+[project.urls]
+Homepage = "https://github.com/cr0hn/ai-lockfile"
+Repository = "https://github.com/cr0hn/ai-lockfile"
+Issues = "https://github.com/cr0hn/ai-lockfile/issues"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "../../Cargo.toml"

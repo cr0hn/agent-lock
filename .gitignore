@@ -7,3 +7,6 @@ __pycache__/
 *.tsbuildinfo
 vault/
 video/out/
+
+# packaging build outputs
+/packaging/dist/
